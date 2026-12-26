@@ -1,7 +1,9 @@
 """The time limit and crash protection, with a real second process and a fake solver."""
 
+import tempfile
 import time
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
@@ -38,3 +40,13 @@ def test_failure_gives_solver_error_and_the_next_run_works(
         solver.run(NETWORK, [behaviour])
     assert time.monotonic() - start < 25  # "slow" sleeps 30 seconds, so it was stopped
     assert solver.run(NETWORK, ["1"]) == make_result()
+
+
+def test_each_process_has_a_private_temporary_folder(solver: IsolatedSolver) -> None:
+    """Two EPANET processes in one folder can read the hidden file of each other."""
+    other = IsolatedSolver(FakeSolver(), timeout_s=20)
+    first, second = (Path(s.run(NETWORK, ["folder"]).solver) for s in (solver, other))
+    assert len({first, second, Path(tempfile.gettempdir())}) == 3
+    assert second.is_dir()
+    other.close()
+    assert not second.exists()

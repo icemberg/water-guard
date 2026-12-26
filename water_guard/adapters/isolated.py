@@ -3,9 +3,15 @@
 Python cannot stop a thread that calculates. A process can be stopped, and a crash in the
 solver library then does not stop our program. The process stays alive between runs,
 because loading the solver library takes several seconds.
+
+Each process has a private folder for temporary files. EPANET selects its hidden
+temporary file by itself, and two processes in one folder can select the same name. Then
+one study silently reads the water flows of a different study.
 """
 
 import multiprocessing
+import os
+import tempfile
 import threading
 from collections.abc import Collection
 from multiprocessing.process import BaseProcess
@@ -35,6 +41,7 @@ class IsolatedSolver:
         self._lock = threading.Lock()
         self._process: BaseProcess | None = None
         self._pipe: _Channel | None = None
+        self._folder: tempfile.TemporaryDirectory[str] | None = None
 
     @property
     def name(self) -> str:
@@ -70,7 +77,9 @@ class IsolatedSolver:
         context = multiprocessing.get_context("spawn")
         parent, child = context.Pipe()
         self._pipe = parent
-        self._process = context.Process(target=_serve, args=(self._solver, child), daemon=True)
+        self._folder = tempfile.TemporaryDirectory(prefix="wg_", ignore_cleanup_errors=True)
+        arguments = (self._solver, child, self._folder.name)
+        self._process = context.Process(target=_serve, args=arguments, daemon=True)
         self._process.start()
         child.close()
         self._receive(parent, self._start_timeout_s)  # the "ready" message
@@ -88,11 +97,16 @@ class IsolatedSolver:
             self._process.join(5)
         if self._pipe:
             self._pipe.close()
-        self._process = self._pipe = None
+        if self._folder:
+            self._folder.cleanup()
+        self._process = self._pipe = self._folder = None
 
 
-def _serve(solver: Solver, pipe: _Channel) -> None:
+def _serve(solver: Solver, pipe: _Channel, folder: str) -> None:
     """The loop of the separate process: one request in, one answer out."""
+    # Set this before the first run, because the EPANET library reads it when it loads.
+    os.environ.update(TMP=folder, TEMP=folder, TMPDIR=folder)
+    tempfile.tempdir = None
     pipe.send("ready")
     while True:
         try:

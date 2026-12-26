@@ -43,6 +43,8 @@ class FakeSolver:
                 os._exit(3)
             case "bug":
                 raise ZeroDivisionError("a bug in the solver")
+            case "folder":
+                return make_result(solver=os.environ["TMP"])
             case "unknown":
                 raise UnknownPipeError("Pipe unknown does not exist.")
         return make_result(closed_pipes=tuple(sorted(closed_pipes)))

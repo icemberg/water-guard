@@ -12,6 +12,7 @@ class Settings(BaseModel):
     cache_dir: Path = Path(".cache/solver-results")
     solver_timeout_s: float = Field(default=60.0, gt=0)
     solver_start_timeout_s: float = Field(default=60.0, gt=0)
+    solver_tolerance_m: float = Field(default=0.1, ge=0)
     log_level: str = "INFO"
 
     @classmethod

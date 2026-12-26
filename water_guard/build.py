@@ -7,6 +7,7 @@ from water_guard.adapters.solvers import EpanetSolver, WntrSolver
 from water_guard.adapters.store import CachedSolver, FileResultStore
 from water_guard.config import Settings
 from water_guard.ports import Solver
+from water_guard.study import ClosureStudy
 
 
 @dataclass(frozen=True)
@@ -23,3 +24,8 @@ def build_solvers(settings: Settings) -> Solvers:
         return CachedSolver(limited, store)
 
     return Solvers(epanet=protect(EpanetSolver()), second=protect(WntrSolver()))
+
+
+def build_study(settings: Settings) -> ClosureStudy:
+    solvers = build_solvers(settings)
+    return ClosureStudy([solvers.epanet, solvers.second], settings.solver_tolerance_m)

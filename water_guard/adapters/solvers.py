@@ -14,7 +14,7 @@ from water_guard.domain.models import Network, SolverResult, TankSeries
 from water_guard.errors import NetworkFileError, SolverError, UnknownPipeError
 
 # Increase this number when a change in this file can change a result.
-_ADAPTER_VERSION = 1
+_ADAPTER_VERSION = 2
 _MAX_FLOW_IN_CLOSED_PIPE_M3S = 1e-5
 _SECONDS_PER_HOUR = 3600
 
@@ -110,7 +110,10 @@ class _WntrBasedSolver:
 
 
 class EpanetSolver(_WntrBasedSolver):
-    """EPANET, the usual solver. Fast, but it can take water from an empty tank."""
+    """EPANET, the usual solver. Fast, but it can take water from an empty tank.
+
+    Use it in an IsolatedSolver if other EPANET processes run at the same time.
+    """
 
     name = "epanet"
 

@@ -56,3 +56,14 @@ class SolverResult(_Frozen):
         """The customer node with the lowest pressure, and that pressure."""
         node = min(self.pressure_m, key=lambda n: min(self.pressure_m[n]))
         return node, min(self.pressure_m[node])
+
+
+class Finding(_Frozen):
+    """One reason for a verdict. The number gate fills the answer from these values only."""
+
+    rule: str
+    solver: str
+    detail: str
+    place: str = ""
+    value: FiniteFloat | None = None
+    count: int = 0
