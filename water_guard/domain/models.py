@@ -1,5 +1,6 @@
 """The data that moves between the modules. All pressures are in metres of water."""
 
+from enum import StrEnum
 from typing import Self
 
 from pydantic import BaseModel, ConfigDict, FiniteFloat, model_validator
@@ -67,3 +68,20 @@ class Finding(_Frozen):
     place: str = ""
     value: FiniteFloat | None = None
     count: int = 0
+
+
+class Verdict(StrEnum):
+    SAFE = "SAFE"
+    NOT_SAFE = "NOT SAFE"
+    CANNOT_TELL = "CANNOT TELL"
+
+
+class Assessment(_Frozen):
+    """The verdict with its evidence. All later steps read this and cannot change it."""
+
+    network: str
+    closed_pipes: tuple[str, ...]
+    limit_m: FiniteFloat
+    verdict: Verdict
+    findings: tuple[Finding, ...]
+    lowest_m: dict[str, tuple[str, FiniteFloat]]  # solver name: (node, pressure)

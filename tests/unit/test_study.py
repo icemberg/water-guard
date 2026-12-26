@@ -5,8 +5,7 @@ from collections.abc import Collection
 import pytest
 
 from tests.fakes import NETWORK, make_result
-from water_guard.domain.checker import Verdict
-from water_guard.domain.models import Network, SolverResult
+from water_guard.domain.models import Network, SolverResult, Verdict
 from water_guard.errors import SolverTimeoutError, UnknownPipeError
 from water_guard.study import ClosureStudy
 

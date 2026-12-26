@@ -26,3 +26,9 @@ def to_metres(value: float, unit: str) -> float:
     if not math.isfinite(value):
         raise ValueError(f"The pressure must be a finite number, not {value}.")
     return value * factor / _PASCAL_PER_METRE_OF_WATER
+
+
+def show_limit(metres: float) -> str:
+    """Show a limit in both units, so that no reader or model must convert it."""
+    psi = metres * _PASCAL_PER_METRE_OF_WATER / _PASCAL_PER_UNIT["psi"]
+    return f"{metres:.2f} m ({psi:.1f} psi)"

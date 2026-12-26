@@ -2,26 +2,11 @@
 
 from collections.abc import Collection, Sequence
 
-from pydantic import BaseModel, ConfigDict
-
-from water_guard.domain.checker import Verdict, assess
-from water_guard.domain.models import Finding, Network, SolverResult
+from water_guard.domain.checker import assess
+from water_guard.domain.models import Assessment, Finding, Network, SolverResult
 from water_guard.errors import SolverError
 from water_guard.logs import log_step
 from water_guard.ports import Solver
-
-
-class Assessment(BaseModel):
-    """The verdict with its evidence. All later steps read this and cannot change it."""
-
-    model_config = ConfigDict(frozen=True)
-
-    network: str
-    closed_pipes: tuple[str, ...]
-    limit_m: float
-    verdict: Verdict
-    findings: tuple[Finding, ...]
-    lowest_m: dict[str, tuple[str, float]]  # solver name: (node, pressure)
 
 
 class ClosureStudy:

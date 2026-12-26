@@ -7,8 +7,8 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from tests.fakes import make_result
-from water_guard.domain.checker import Verdict, assess
-from water_guard.domain.models import SolverResult, TankSeries
+from water_guard.domain.checker import assess
+from water_guard.domain.models import SolverResult, TankSeries, Verdict
 
 LIMIT = 14.0
 TOLERANCE = 0.1

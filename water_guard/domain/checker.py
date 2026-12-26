@@ -8,20 +8,13 @@ The order of trust:
 
 import math
 from collections.abc import Sequence
-from enum import StrEnum
 
-from water_guard.domain.models import Finding, SolverResult
+from water_guard.domain.models import Finding, SolverResult, Verdict
 
 # A tank within 1 cm of its minimum level is empty. A flow below 1 m3/h is numerical noise.
 _EMPTY_LEVEL_MARGIN_M = 0.01
 _MIN_REAL_OUTFLOW_M3H = 1.0
 _SOLVERS_NEEDED = 2
-
-
-class Verdict(StrEnum):
-    SAFE = "SAFE"
-    NOT_SAFE = "NOT SAFE"
-    CANNOT_TELL = "CANNOT TELL"
 
 
 def assess(
