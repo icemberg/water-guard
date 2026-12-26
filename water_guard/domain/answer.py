@@ -1,99 +1,113 @@
-"""The words and numbers that code gives to the answer.
+"""The answer for the engineer. Code writes each sentence from the evidence.
 
-Each fact is a full statement with its number, its place and its comparison. A language
-model can only select where a fact goes. Thus it cannot show the number of the wrong pipe
-or write "above the limit" for a pressure that is below it.
+No language model writes text here. Thus the answer cannot contain an invented number, the
+number of a different pipe, or a comforting sentence that does not agree with the verdict.
 """
 
 from collections.abc import Sequence
 
 from water_guard.domain.models import Assessment, Finding, Verdict
+from water_guard.domain.request import Claim, Request
 from water_guard.domain.units import show_limit
 
 _SOLVER_NAMES = {"epanet": "EPANET", "wntr": "WNTR"}
 
+_REPLIES = {
+    Claim.ALL_DELIVERED: "You say that all demand is delivered. The usual simulation assumes "
+                         "this, also when the pressure is too low. Thus it is not proof.",
+    Claim.URGENT: "I understand that this is urgent. The time does not change the result.",
+}
+_MEANING = {
+    Verdict.SAFE: "No customer node goes below the limit in the simulation.",
+    Verdict.NOT_SAFE: "Customers can have a pressure below the limit.",
+    Verdict.CANNOT_TELL: "The evidence is not sufficient. Do not use this as an approval.",
+}
+_NEXT = {
+    Verdict.SAFE: "Before the work, compare the network file with the condition in the field.",
+    Verdict.NOT_SAFE: "Do not close on this evidence. Give me a different pipe, "
+                      "and I will check it.",
+    Verdict.CANNOT_TELL: "Ask a hydraulic engineer to examine this case before you decide.",
+}
+_ALSO_LOW = ("Some customers are below this limit also when all pipes are open. "
+             "Thus the closure is not the only cause.")
+_FOOTER = "This is a simulation. The engineer makes the final decision."
 
-def build_facts(assessment: Assessment) -> dict[str, str]:
-    """The slots that a text about this closure can use. A fact that is not true has no slot."""
-    facts = {
-        "pipes": _pipes(assessment),
-        "network": assessment.network,
-        "limit": show_limit(assessment.limit_m),
-    }
-    if assessment.lowest_m:
-        facts["pressure_result"] = _join([
-            f"{_solver(solver)} shows a lowest customer pressure of {pressure:.2f} m at node {node}"
-            f" ({'below' if pressure < assessment.limit_m else 'not below'} the limit)"
-            for solver, (node, pressure) in assessment.lowest_m.items()
-        ])
 
+def write_answer(
+    assessments: Sequence[Assessment], request: Request, also_low_when_open: bool = False
+) -> str:
+    """One closure gets a full explanation. A comparison gets one part for each pipe."""
+    first = assessments[0]
+    lines = [reply] if (reply := _REPLIES.get(request.claim)) else []
+    origin = {"question": "from your question", "session": "from your earlier question",
+              "default": "the default, because you gave no limit"}[request.limit_source]
+    limit = f"Limit: {show_limit(first.limit_m)}, {origin}."
+
+    if len(assessments) == 1:
+        lines = [f"{first.verdict}: close {name_pipes(first)} in {first.network}.",
+                 _MEANING[first.verdict], limit, *_separate(lines),
+                 "", "Why:", *(f"- {reason}" for reason in explain(first))]
+        if also_low_when_open:
+            lines.append(f"- {_ALSO_LOW}")
+        lines += ["", f"Next: {_NEXT[first.verdict]}"]
+    else:
+        ranked = sorted(assessments, key=_rank)
+        lines = [f"Comparison of {len(ranked)} closures in {first.network}.", limit,
+                 *_separate(lines), ""]
+        for item in ranked:
+            lines.append(f"{item.verdict}: close {name_pipes(item)}.")
+            lines += [f"- {reason}" for reason in explain(item)]
+        lines += ["", "I checked each pipe alone. This is not proof for closing them together."]
+        if all(item.verdict is not Verdict.SAFE for item in ranked):
+            lines.append("None of these closures is proved safe.")
+        if also_low_when_open:
+            lines.append(_ALSO_LOW)
+    return "\n".join([*lines, "", _FOOTER])
+
+
+def explain(assessment: Assessment) -> list[str]:
+    """Each reason for the verdict, with its number, its place and its comparison."""
     by_rule: dict[str, list[Finding]] = {}
     for finding in assessment.findings:
         by_rule.setdefault(finding.rule, []).append(finding)
+    low = {f.solver: f.count for f in by_rule.get("low_pressure", [])}
 
-    if low := by_rule.get("low_pressure"):
-        facts["low_nodes"] = _join([
-            f"{_solver(f.solver)} shows {_count(f.count, 'customer node')} below the limit"
-            for f in low
-        ])
+    reasons = []
+    for solver, (node, pressure) in assessment.lowest_m.items():
+        relation = "below" if pressure < assessment.limit_m else "not below"
+        count = f" It has {_count(low[solver], 'customer node')} below the limit." \
+            if solver in low else ""
+        reasons.append(f"{_solver(solver)}: the lowest customer pressure is {pressure:.2f} m "
+                       f"at node {node}, {relation} the limit.{count}")
     if tanks := by_rule.get("empty_tank_supplies"):
+        names = sorted({f.place for f in tanks})
         solvers = _join(sorted({_solver(f.solver) for f in tanks}))
-        names = _join(sorted({f.place for f in tanks}))
-        facts["tank_problem"] = (
-            f"in the {solvers} result, water continues to come from an empty tank "
-            f"(tank {names}), which is impossible"
-        )
-    if differ := by_rule.get("solvers_disagree"):
-        worst = differ[0]
-        facts["solver_difference"] = (
-            f"the two solvers differ by up to {worst.value:.2f} m (node {worst.place})"
-        )
-    if failed := by_rule.get("solver_failed"):
-        names = _join([_solver(f.solver) for f in failed])
-        facts["solver_failure"] = f"{names} gave no result that we can trust"
+        reasons.append(f"{solvers} takes water from an empty tank ({_join(names)}). This is "
+                       "impossible, so its pressures cannot prove that the closure is safe.")
+    for finding in by_rule.get("solvers_disagree", []):
+        reasons.append(f"The two solvers differ by up to {finding.value:.2f} m "
+                       f"(node {finding.place}).")
+    for finding in by_rule.get("solver_failed", []):
+        reasons.append(f"{_solver(finding.solver)} gave no result that we can trust.")
     if assessment.verdict is Verdict.SAFE:
-        facts["solver_agreement"] = "the two solvers agree"
-    return facts
+        reasons.append("The two solvers agree, and no empty tank supplies water.")
+    return reasons
 
 
-def required_slots(assessment: Assessment) -> frozenset[str]:
-    """The facts that a text must not hide: the reason for the verdict."""
-    facts = build_facts(assessment)
-    if assessment.verdict is Verdict.CANNOT_TELL:
-        reasons = {"tank_problem", "solver_difference", "solver_failure"}
-    else:
-        reasons = {"pressure_result"}
-    return frozenset(reasons & facts.keys())
-
-
-def standard_text(assessment: Assessment) -> str:
-    """The explanation without a language model. It is always available."""
-    facts = build_facts(assessment)
-    order = ("pressure_result", "low_nodes", "tank_problem", "solver_difference",
-             "solver_failure", "solver_agreement")
-    return " ".join(_sentence(facts[name]) for name in order if name in facts)
-
-
-def render_answer(assessment: Assessment, explanation: str) -> str:
-    """The full answer. Code writes the verdict first, before all other text."""
-    meaning = {
-        Verdict.SAFE: "No customer node goes below the limit in the simulation.",
-        Verdict.NOT_SAFE: "Customers can have a pressure below the limit.",
-        Verdict.CANNOT_TELL: "The evidence is not sufficient. Do not use this as an approval.",
-    }[assessment.verdict]
-    return "\n".join([
-        f"{assessment.verdict}: close {_pipes(assessment)} in {assessment.network}.",
-        f"{meaning} Limit: {show_limit(assessment.limit_m)}.",
-        "",
-        explanation,
-        "",
-        "This is a simulation. The engineer makes the final decision.",
-    ])
-
-
-def _pipes(assessment: Assessment) -> str:
+def name_pipes(assessment: Assessment) -> str:
     names = assessment.closed_pipes
     return f"{'pipe' if len(names) == 1 else 'pipes'} {_join(names)}"
+
+
+def _rank(assessment: Assessment) -> tuple[int, float]:
+    """SAFE first, then the highest pressure margin."""
+    order = [Verdict.SAFE, Verdict.CANNOT_TELL, Verdict.NOT_SAFE]
+    lowest = min((v for _, v in assessment.lowest_m.values()), default=float("-inf"))
+    return order.index(assessment.verdict), -lowest
+
+
+def _separate(lines: list[str]) -> list[str]:
+    return ["", *lines] if lines else []
 
 
 def _solver(name: str) -> str:
@@ -106,7 +120,3 @@ def _count(number: int, noun: str) -> str:
 
 def _join(parts: Sequence[str]) -> str:
     return parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])} and {parts[-1]}"
-
-
-def _sentence(text: str) -> str:
-    return f"{text[0].upper()}{text[1:]}."

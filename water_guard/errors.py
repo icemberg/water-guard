@@ -23,3 +23,7 @@ class SolverError(WaterGuardError):
 
 class SolverTimeoutError(SolverError):
     """The solver did not finish in its time limit."""
+
+
+class ModelUnavailableError(WaterGuardError):
+    """The language model gave no complete answer. Read the question with rules instead."""

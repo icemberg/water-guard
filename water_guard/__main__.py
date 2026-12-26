@@ -1,39 +1,51 @@
-"""Check a closure without a language model: python -m water_guard 60 --limit 20 psi"""
+"""Talk to the agent.
+
+    python -m water_guard "Can we close pipe 60?"     one question
+    python -m water_guard                             a conversation
+    python -m water_guard --no-ai "close pipe 60"     without a language model
+"""
 
 import argparse
 import os
 import sys
+from pathlib import Path
 
-from water_guard.adapters.solvers import load_network, net3_path
-from water_guard.build import build_study
+from water_guard.agent import Agent, Reply
+from water_guard.build import build_agent
 from water_guard.config import Settings
-from water_guard.domain.answer import render_answer, standard_text
-from water_guard.domain.units import to_metres
-from water_guard.errors import WaterGuardError
-from water_guard.logs import configure_logging, trace
+from water_guard.logs import configure_logging
+
+LOG_FILE = Path("logs/water_guard.jsonl")
+
+
+def show(reply: Reply) -> None:
+    reader = "AI" if reply.read_by_model else "rules, without AI"
+    print(f"\n{reply.text}\n\n[read by {reader} | reference {reply.trace_id}]\n")
+
+
+def talk(agent: Agent) -> None:
+    print("Ask about a pipe closure in Net3. Press Enter on an empty line to stop.")
+    while question := input("> ").strip():
+        show(agent.ask(question))
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(prog="water_guard", description="Check pipe closures in Net3.")
-    parser.add_argument("pipes", nargs="+", help="names of the pipes to close, for example 60")
-    parser.add_argument("--limit", nargs=2, default=("20", "psi"), metavar=("VALUE", "UNIT"),
-                        help="lowest permitted customer pressure (default: 20 psi)")
+    parser.add_argument("question", nargs="*", help="your question, for example in quotes")
+    parser.add_argument("--no-ai", action="store_true", help="read the question with rules only")
     arguments = parser.parse_args()
 
     settings = Settings.from_env(os.environ)
-    configure_logging(settings.log_level, sys.stderr)
-    with trace() as trace_id:
-        try:
-            limit_m = to_metres(float(arguments.limit[0]), arguments.limit[1])
-            assessment = build_study(settings).check(
-                load_network(net3_path()), arguments.pipes, limit_m
-            )
-        except (WaterGuardError, ValueError) as error:
-            print(f"{error} (trace {trace_id})", file=sys.stderr)
-            return 1
-
-    print(render_answer(assessment, standard_text(assessment)))
-    return 0
+    LOG_FILE.parent.mkdir(exist_ok=True)
+    with LOG_FILE.open("a", encoding="utf-8") as log:
+        configure_logging(settings.log_level, log)
+        agent = build_agent(settings, use_model=not arguments.no_ai)
+        if not arguments.question:
+            talk(agent)
+            return 0
+        reply = agent.ask(" ".join(arguments.question))
+        show(reply)
+    return 1 if reply.kind == "error" else 0
 
 
 if __name__ == "__main__":

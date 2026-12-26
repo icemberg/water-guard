@@ -8,9 +8,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from water_guard.domain.answer import build_facts, render_answer, required_slots, standard_text
 from water_guard.domain.gate import MAX_LENGTH, check_text
-from water_guard.domain.models import Assessment, Finding, Verdict
 
 FACTS = {"pipes": "pipe 60", "pressure_result": "EPANET shows 12.00 m (below the limit)"}
 REQUIRED = frozenset({"pressure_result"})
@@ -95,46 +93,3 @@ def test_a_released_text_never_has_a_number_from_the_model(before: str, after: s
         rest = result.text.replace(FACTS["pressure_result"], "").replace(FACTS["pipes"], "")
         assert not any(c.isnumeric() for c in rest)
         assert "safe" not in rest.lower().split()
-
-
-def assessment(verdict: Verdict, *findings: Finding, **lowest: float) -> Assessment:
-    return Assessment(
-        network="Net3", closed_pipes=("60",), limit_m=14.0614, verdict=verdict,
-        findings=findings, lowest_m={s: ("153", v) for s, v in lowest.items()},
-    )
-
-
-LOW = Finding(rule="low_pressure", solver="wntr", place="203", value=5.57, count=10, detail="")
-TANK = Finding(rule="empty_tank_supplies", solver="epanet", place="2", value=9, count=5, detail="")
-DIFFER = Finding(rule="solvers_disagree", solver="epanet, wntr", place="9", value=9.47, detail="")
-FAILED = Finding(rule="solver_failed", solver="wntr", detail="SolverTimeoutError")
-CASES = [
-    assessment(Verdict.SAFE, epanet=14.99, wntr=14.99),
-    assessment(Verdict.NOT_SAFE, LOW, TANK, DIFFER, epanet=15.86, wntr=5.57),
-    assessment(Verdict.CANNOT_TELL, DIFFER, epanet=27.81, wntr=27.81),
-    assessment(Verdict.CANNOT_TELL, FAILED, epanet=27.81),
-    assessment(Verdict.CANNOT_TELL, FAILED),
-]
-
-
-@pytest.mark.parametrize("case", CASES, ids=["safe", "not safe", "differ", "failed", "nothing"])
-def test_each_verdict_has_a_complete_standard_answer(case: Assessment) -> None:
-    facts, text = build_facts(case), standard_text(case)
-    answer = render_answer(case, text)
-    assert answer.startswith(f"{case.verdict}: close pipe 60 in Net3.")
-    assert required_slots(case) and required_slots(case) <= facts.keys()
-    for slot in required_slots(case):
-        assert facts[slot].lower() in text.lower()
-    assert "The engineer makes the final decision." in answer
-
-
-def test_code_writes_the_comparison() -> None:
-    fact = build_facts(CASES[1])["pressure_result"]
-    assert "EPANET shows a lowest customer pressure of 15.86 m at node 153 (not below the" in fact
-    assert "WNTR shows a lowest customer pressure of 5.57 m at node 153 (below the limit)" in fact
-
-
-def test_a_fact_that_is_not_true_has_no_slot() -> None:
-    assert "solver_agreement" in build_facts(CASES[0])
-    assert "solver_agreement" not in build_facts(CASES[1])
-    assert "tank_problem" not in build_facts(CASES[0])

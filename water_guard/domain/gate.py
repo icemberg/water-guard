@@ -4,7 +4,7 @@ The model writes slots such as {pressure_result}. Code fills them with facts. Th
 not write a number, a comparison, a judgement or the name of a standard.
 
 Limit of this gate: it checks words, not the full meaning. For this reason, code always
-prints the verdict above the text (see render_answer).
+writes the full answer for the user (answer.py). The gate measures texts of other agents.
 """
 
 import re

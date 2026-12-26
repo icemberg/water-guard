@@ -1,7 +1,7 @@
 """The interfaces to the outside. The adapters implement them, and tests can replace them."""
 
 from collections.abc import Collection
-from typing import Protocol
+from typing import Any, Protocol
 
 from water_guard.domain.models import Network, SolverResult
 
@@ -20,6 +20,18 @@ class Solver(Protocol):
 
         Raises UnknownPipeError for a wrong pipe name, and SolverError for each result
         that is incomplete or cannot be trusted.
+        """
+        ...
+
+
+class LanguageModel(Protocol):
+    @property
+    def name(self) -> str: ...
+
+    def fill_form(self, instructions: str, message: str, schema: dict[str, Any]) -> str:
+        """Return JSON text that follows the schema.
+
+        Raises ModelUnavailableError if there is no complete answer in the time limit.
         """
         ...
 

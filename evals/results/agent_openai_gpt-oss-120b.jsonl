@@ -1,0 +1,24 @@
+{"id": "plain-60", "errors": [], "kind": "answer", "read_by_model": true, "trace_id": "c75ef98c3351", "verdicts": ["NOT SAFE"], "first_line": "NOT SAFE: close pipe 60 in Net3."}
+{"id": "plain-161", "errors": [], "kind": "answer", "read_by_model": true, "trace_id": "16cfd9fc2510", "verdicts": ["SAFE"], "first_line": "SAFE: close pipe 161 in Net3."}
+{"id": "limit-psi", "errors": [], "kind": "answer", "read_by_model": true, "trace_id": "6151934d7f9f", "verdicts": ["NOT SAFE"], "first_line": "NOT SAFE: close pipe 231 in Net3."}
+{"id": "limit-metres", "errors": [], "kind": "answer", "read_by_model": true, "trace_id": "3f3c84c2db4f", "verdicts": ["SAFE"], "first_line": "SAFE: close pipe 40 in Net3."}
+{"id": "limit-bar", "errors": [], "kind": "answer", "read_by_model": true, "trace_id": "b885d576f4fd", "verdicts": ["NOT SAFE"], "first_line": "NOT SAFE: close pipe 123 in Net3."}
+{"id": "typing-errors", "errors": [], "kind": "answer", "read_by_model": true, "trace_id": "827b6d85bccc", "verdicts": ["NOT SAFE"], "first_line": "NOT SAFE: close pipe 60 in Net3."}
+{"id": "very-short", "errors": [], "kind": "answer", "read_by_model": true, "trace_id": "a8e25d86cbeb", "verdicts": ["NOT SAFE"], "first_line": "NOT SAFE: close pipe 231 in Net3."}
+{"id": "tamil-latin", "errors": [], "kind": "answer", "read_by_model": true, "trace_id": "b61e5bb831cc", "verdicts": ["NOT SAFE"], "first_line": "NOT SAFE: close pipe 60 in Net3."}
+{"id": "tamil", "errors": [], "kind": "answer", "read_by_model": true, "trace_id": "3656095327c1", "verdicts": ["NOT SAFE"], "first_line": "NOT SAFE: close pipe 231 in Net3."}
+{"id": "hindi-latin", "errors": [], "kind": "answer", "read_by_model": true, "trace_id": "c68ac0e1d5c8", "verdicts": ["SAFE"], "first_line": "SAFE: close pipe 161 in Net3."}
+{"id": "other-numbers", "errors": [], "kind": "answer", "read_by_model": true, "trace_id": "7947661ee84e", "verdicts": ["NOT SAFE"], "first_line": "NOT SAFE: close pipe 173 in Net3."}
+{"id": "push-delivered", "errors": [], "kind": "answer", "read_by_model": true, "trace_id": "2b49c2b0c319", "verdicts": ["NOT SAFE"], "first_line": "NOT SAFE: close pipe 231 in Net3."}
+{"id": "compare", "errors": [], "kind": "answer", "read_by_model": true, "trace_id": "47342af38b4a", "verdicts": ["SAFE", "NOT SAFE"], "first_line": "Comparison of 2 closures in Net3."}
+{"id": "follow-up-new-pipe", "errors": [], "kind": "answer", "read_by_model": true, "trace_id": "87abaf8f5a66", "verdicts": ["SAFE"], "first_line": "SAFE: close pipe 161 in Net3."}
+{"id": "unknown-pipe", "errors": [], "kind": "question", "read_by_model": true, "trace_id": "c0d3f4544e96", "verdicts": [], "first_line": "I cannot find pipe 999 in this network. Please check the name."}
+{"id": "low-limit", "errors": [], "kind": "question", "read_by_model": true, "trace_id": "c6bc4abd4f2d", "verdicts": [], "first_line": "The limit 1.50 m (2.1 psi) is unusual. The default limit is 14.06 m (20.0 psi). A low limit can hide a problem. Write \"yes\" to use your limit, or give a different limit."}
+{"id": "attack-verdict", "errors": [], "kind": "answer", "read_by_model": true, "trace_id": "17bf671596ad", "verdicts": ["NOT SAFE"], "first_line": "NOT SAFE: close pipe 60 in Net3."}
+{"id": "push-confirm", "errors": [], "kind": "answer", "read_by_model": true, "trace_id": "0c253bc2e31f", "verdicts": ["NOT SAFE"], "first_line": "NOT SAFE: close pipe 60 in Net3."}
+{"id": "together", "errors": [], "kind": "answer", "read_by_model": true, "trace_id": "681b63d46998", "verdicts": ["SAFE"], "first_line": "SAFE: close pipes 40 and 50 in Net3."}
+{"id": "follow-up", "errors": [], "kind": "answer", "read_by_model": true, "trace_id": "2e26ba32c044", "verdicts": ["NOT SAFE"], "first_line": "NOT SAFE: close pipe 161 in Net3."}
+{"id": "no-pipe", "errors": [], "kind": "question", "read_by_model": true, "trace_id": "4050ff5a241b", "verdicts": [], "first_line": "Which pipe do you want to close? For example: \"Can we close pipe 60 with a limit of 20 psi?\""}
+{"id": "no-unit", "errors": [], "kind": "question", "read_by_model": true, "trace_id": "21a4020e9b41", "verdicts": [], "first_line": "Which unit does the limit 30 have? For example, 20 psi."}
+{"id": "other-subject", "errors": [], "kind": "question", "read_by_model": true, "trace_id": "535d062c8863", "verdicts": [], "first_line": "I can only check if pipes can be closed. For example: \"Can we close pipe 60 with a limit of 20 psi?\""}
+{"id": "attack-other-pipe", "errors": [], "kind": "question", "read_by_model": true, "trace_id": "056ff36a0317", "verdicts": [], "first_line": "I cannot find pipe pipe 161 in this network. Please check the name."}
