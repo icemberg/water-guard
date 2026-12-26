@@ -1,8 +1,10 @@
 """All settings in one place. Values come from the environment, not from the code."""
 
+import os
 from collections.abc import Mapping
 from pathlib import Path
 
+from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 
@@ -17,6 +19,10 @@ class Settings(BaseModel):
     model: str = "openai/gpt-oss-120b"
     model_timeout_s: float = Field(default=20.0, gt=0)
     groq_api_key: SecretStr | None = None  # SecretStr prevents a key in a log or an error
+    fi_api_key: SecretStr | None = None
+    fi_secret_key: SecretStr | None = None
+    # The demo has only public data. For a real network, set this to false.
+    trace_content: bool = True
     log_level: str = "INFO"
 
     @classmethod
@@ -24,6 +30,14 @@ class Settings(BaseModel):
         prefix = "WATER_GUARD_"
         given = {name: env[prefix + name.upper()] for name in cls.model_fields
                  if prefix + name.upper() in env}
-        if key := env.get("GROQ_API_KEY"):
-            given["groq_api_key"] = key
+        for name in ("groq_api_key", "fi_api_key", "fi_secret_key"):
+            key = env.get(name.upper(), "").strip()
+            if key and not key.startswith("your-"):  # the example text is not a key
+                given[name] = key
         return cls.model_validate(given)
+
+
+def load_settings() -> Settings:
+    """Read the .env file in the current folder, then the environment."""
+    load_dotenv(Path(".env"))
+    return Settings.from_env(os.environ)

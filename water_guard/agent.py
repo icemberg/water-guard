@@ -76,7 +76,12 @@ class Agent:
         """Answer one message. This never raises an error, and an error is never "safe"."""
         with trace() as trace_id:
             try:
-                return self._ask(question.strip(), trace_id)
+                with log_step("ask", input=question) as fields:
+                    reply = self._ask(question.strip(), trace_id)
+                    fields.update(output=reply.text, kind=reply.kind,
+                                  verdicts=[a.verdict.value for a in reply.assessments],
+                                  read_by_model=reply.read_by_model)
+                    return reply
             except Exception:  # noqa: BLE001 - the last protection for the user
                 logger.error("request failed", exc_info=True)
                 return Reply(

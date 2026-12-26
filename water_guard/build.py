@@ -1,5 +1,7 @@
 """The one place that connects the parts. Nothing else creates adapters."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from water_guard.adapters.groq_model import GroqModel
@@ -9,6 +11,7 @@ from water_guard.adapters.store import CachedSolver, FileResultStore
 from water_guard.agent import Agent
 from water_guard.config import Settings
 from water_guard.domain.units import to_metres
+from water_guard.logs import observe_steps
 from water_guard.ports import LanguageModel, Solver
 from water_guard.study import ClosureStudy
 
@@ -32,6 +35,24 @@ def build_solvers(settings: Settings) -> Solvers:
 def build_study(settings: Settings) -> ClosureStudy:
     solvers = build_solvers(settings)
     return ClosureStudy([solvers.epanet, solvers.second], settings.solver_tolerance_m)
+
+
+@contextmanager
+def tracing(settings: Settings) -> Iterator[bool]:
+    """Trace all steps inside this block. Gives False if there are no Future AGI keys."""
+    if not (settings.fi_api_key and settings.fi_secret_key):
+        yield False
+        return
+    from water_guard.adapters.tracing import connect
+
+    connection = connect(settings.fi_api_key.get_secret_value(),
+                         settings.fi_secret_key.get_secret_value(), settings.trace_content)
+    observe_steps(connection.step)
+    try:
+        yield True
+    finally:
+        observe_steps(None)
+        connection.close()
 
 
 def build_agent(settings: Settings, use_model: bool = True) -> Agent:

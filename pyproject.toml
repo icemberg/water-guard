@@ -25,5 +25,5 @@ packages = ["water_guard"]
 strict = true
 
 [[tool.mypy.overrides]]
-module = "wntr.*"
+module = ["wntr.*", "fi_instrumentation.*", "traceai_groq.*"]
 ignore_missing_imports = true

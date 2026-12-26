@@ -6,13 +6,12 @@
 """
 
 import argparse
-import os
 import sys
 from pathlib import Path
 
 from water_guard.agent import Agent, Reply
-from water_guard.build import build_agent
-from water_guard.config import Settings
+from water_guard.build import build_agent, tracing
+from water_guard.config import load_settings
 from water_guard.logs import configure_logging
 
 LOG_FILE = Path("logs/water_guard.jsonl")
@@ -35,10 +34,11 @@ def main() -> int:
     parser.add_argument("--no-ai", action="store_true", help="read the question with rules only")
     arguments = parser.parse_args()
 
-    settings = Settings.from_env(os.environ)
+    settings = load_settings()
     LOG_FILE.parent.mkdir(exist_ok=True)
-    with LOG_FILE.open("a", encoding="utf-8") as log:
+    with LOG_FILE.open("a", encoding="utf-8") as log, tracing(settings) as is_traced:
         configure_logging(settings.log_level, log)
+        print(f"Future AGI tracing: {'on' if is_traced else 'off, no keys in .env'}")
         agent = build_agent(settings, use_model=not arguments.no_ai)
         if not arguments.question:
             talk(agent)

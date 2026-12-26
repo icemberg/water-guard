@@ -49,6 +49,20 @@ def test_line_breaks_and_keys_cannot_damage_the_log(output: io.StringIO) -> None
     assert fake_key not in output.getvalue()
 
 
+def test_question_and_answer_are_not_in_the_log(output: io.StringIO) -> None:
+    with log_step("ask", input="private question") as fields:
+        fields.update(output="private answer", kind="answer")
+    assert lines(output)[0]["kind"] == "answer"
+    assert "private" not in output.getvalue()
+
+
+def test_example_text_is_not_a_key() -> None:
+    environment = {"FI_API_KEY": "your-key", "FI_SECRET_KEY": "", "GROQ_API_KEY": "real"}
+    settings = Settings.from_env(environment)
+    assert settings.fi_api_key is None and settings.fi_secret_key is None
+    assert settings.groq_api_key
+
+
 def test_settings_come_from_the_environment() -> None:
     settings = Settings.from_env({"WATER_GUARD_SOLVER_TIMEOUT_S": "5", "OTHER": "x"})
     assert settings.solver_timeout_s == 5

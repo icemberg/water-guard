@@ -6,8 +6,8 @@ import re
 import sys
 import time
 import uuid
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Any, TextIO
@@ -16,6 +16,11 @@ from water_guard import __version__
 
 logger = logging.getLogger("water_guard")
 _trace_id: ContextVar[str] = ContextVar("trace_id", default="-")
+# The question and the answer go to a trace, if tracing is on. They never go to the log.
+PRIVATE_FIELDS = frozenset({"input", "output"})
+
+StepObserver = Callable[[str, dict[str, Any]], AbstractContextManager[None]]
+_observer: StepObserver | None = None
 _SECRET = re.compile(r"\b(?:gsk|sk|fi)[-_][A-Za-z0-9_-]{12,}")
 
 
@@ -43,6 +48,16 @@ def configure_logging(level: str = "INFO", stream: TextIO | None = None) -> None
     logger.propagate = False
 
 
+def observe_steps(observer: StepObserver | None) -> None:
+    """Give each step also to a tracing system. None stops this."""
+    global _observer
+    _observer = observer
+
+
+def current_trace_id() -> str:
+    return _trace_id.get()
+
+
 @contextmanager
 def trace(trace_id: str | None = None) -> Iterator[str]:
     """Give one trace ID to all log lines inside this block."""
@@ -63,10 +78,15 @@ def log_step(step: str, **fields: Any) -> Iterator[dict[str, Any]]:
     def elapsed_ms() -> float:
         return round((time.perf_counter() - start) * 1000, 1)
 
+    def public() -> dict[str, Any]:
+        kept = {k: v for k, v in fields.items() if k not in PRIVATE_FIELDS}
+        return {**kept, "duration_ms": elapsed_ms()}
+
     try:
-        yield fields
+        with _observer(step, fields) if _observer else nullcontext():
+            yield fields
     except Exception as error:
-        failed = {**fields, "error": type(error).__name__, "duration_ms": elapsed_ms()}
+        failed = {**public(), "error": type(error).__name__}
         logger.error("step failed", extra={"fields": failed}, exc_info=True)
         raise
-    logger.info("step done", extra={"fields": {**fields, "duration_ms": elapsed_ms()}})
+    logger.info("step done", extra={"fields": public()})

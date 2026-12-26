@@ -4,3 +4,4 @@ groq==1.7.0
 pydantic==2.14.4
 fi-instrumentation-otel==1.5.2
 traceai-groq==0.1.11
+python-dotenv==1.2.5
