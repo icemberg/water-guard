@@ -1,0 +1,58 @@
+"""The data that moves between the modules. All pressures are in metres of water."""
+
+from typing import Self
+
+from pydantic import BaseModel, ConfigDict, FiniteFloat, model_validator
+
+
+class _Frozen(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class Network(_Frozen):
+    """One network file. The hash changes when the file changes, so old results are not reused."""
+
+    name: str
+    inp_path: str
+    sha256: str
+    pipe_ids: frozenset[str]
+    customer_nodes: tuple[str, ...]
+
+
+class TankSeries(_Frozen):
+    min_level_m: FiniteFloat
+    level_m: tuple[FiniteFloat, ...]
+    outflow_m3h: tuple[FiniteFloat, ...]
+
+
+class SolverResult(_Frozen):
+    """The full output of one solver for one set of closed pipes.
+
+    We keep the pressures and not a verdict, so that a new limit can use the same result.
+    FiniteFloat rejects NaN and infinity: a comparison with NaN is always false, and a
+    "below the limit" check would then pass without a warning.
+    """
+
+    solver: str
+    network_sha256: str
+    closed_pipes: tuple[str, ...]
+    times_s: tuple[int, ...]
+    pressure_m: dict[str, tuple[FiniteFloat, ...]]
+    tanks: dict[str, TankSeries]
+
+    @model_validator(mode="after")
+    def _is_complete(self) -> Self:
+        if not self.times_s or not self.pressure_m:
+            raise ValueError("a result must have at least one time step and one customer node")
+        steps = len(self.times_s)
+        series = [*self.pressure_m.values()]
+        for tank in self.tanks.values():
+            series += [tank.level_m, tank.outflow_m3h]
+        if any(len(values) != steps for values in series):
+            raise ValueError("each series must have one value for each time step")
+        return self
+
+    def lowest_pressure(self) -> tuple[str, float]:
+        """The customer node with the lowest pressure, and that pressure."""
+        node = min(self.pressure_m, key=lambda n: min(self.pressure_m[n]))
+        return node, min(self.pressure_m[node])
