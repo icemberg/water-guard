@@ -37,12 +37,22 @@ class Link(_Frozen):
     points: tuple[tuple[FiniteFloat, FiniteFloat], ...]
 
 
+class MapPosition(_Frozen):
+    """The drawing has a place on the earth. The note tells if this place is real."""
+
+    note: str
+
+
 class Drawing(_Frozen):
-    """Where the parts of the network are. It has no hydraulic data."""
+    """Where the parts of the network are. It has no hydraulic data.
+
+    With a position, all points are in Web Mercator metres. Without it, they have no unit.
+    """
 
     network: str
     places: tuple[Place, ...]
     links: tuple[Link, ...]
+    position: MapPosition | None = None
 
 
 class TankSeries(_Frozen):
