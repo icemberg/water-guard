@@ -14,7 +14,7 @@ Two hydraulic solvers and plain code decide the answer, and show the evidence.
 ![mypy strict](https://img.shields.io/badge/types-mypy_strict-2a6db2)
 ![Traced with Future AGI](https://img.shields.io/badge/traced_with-Future_AGI-7c3aed)
 
-[The problem](#the-problem) · [Results](#results) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Why it does not hallucinate](#why-it-does-not-hallucinate) · [Traces and scores](#traces-and-scores) · [Limits](#limits)
+[The problem](#the-problem) · [Results](#results) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Why it does not hallucinate](#why-it-does-not-hallucinate) · [Traces and scores](#traces-and-scores) · [Street map](#on-a-street-map) · [Limits](#limits)
 
 <img src="docs/images/demo.gif" width="900" alt="The screen explains step by step why pipe 173 cannot be closed: EPANET takes water from an empty tank, and the second solver shows 44 customer nodes below the pressure limit">
 
@@ -111,6 +111,7 @@ python -m water_guard.web
 |---|---|
 | `GROQ_API_KEY` | The language model reads free text, follow-up questions and wrong assumptions |
 | `FI_API_KEY`, `FI_SECRET_KEY` | Each answer becomes a trace in [Future AGI](https://futureagi.com) |
+| `GOOGLE_MAPS_API_KEY` | Google Maps behind the network. OpenFreeMap works without a key |
 
 ### Questions to try
 
@@ -228,6 +229,41 @@ Each row is one answer of the plain agent. A dash means that the pipe is safe to
 - All solver steps had the same name, so nobody could tell EPANET from WNTR. Each step now shows its solver and the closed pipe.
 - The guard seemed to need 6.9 seconds. The trace showed that our own waiting time for the API limit was inside the measured step. The real median is below 0.7 seconds with saved solver results.
 
+## On a street map
+
+The network can stand on a real street map, with the same animation on top. There are two sources, and the screen changes from one to the other by itself:
+
+```mermaid
+flowchart TB
+    S(["Select a street map"]) --> G["<b>Google Maps</b><br/>needs a browser key"]
+    S --> O["<b>OpenFreeMap</b> with MapLibre<br/>needs no key"]
+    G -- "wrong key, limit reached,<br/>no answer, or it stops later" --> O
+    O -- "no answer,<br/>or it stops later" --> G
+    G -- "both failed" --> D["<b>Drawing</b><br/>the network without a street map"]
+    O -- "both failed" --> D
+```
+
+<img src="docs/images/street-map.png" alt="The result for pipe 173 on a street map, with a label that says that this position is only a demonstration">
+
+- **Net3 is not a real place.** The WNTR documents show it over Albuquerque for demonstration, and so do we. The screen always says so.
+- **A street map is only a background.** It cannot change a mark, a number or a verdict. If it fails, the answer stays.
+- **The map service does not get the network.** It gets only the part of the earth that you look at. Nothing is loaded before you select a map or a real place, and `WATER_GUARD_STREET_MAPS=false` removes the choice.
+- **Each source runs in its own frame** with its own security rules. The rules of the main page stay strict.
+
+### Real places: map only
+
+Select a real place in the list **Network**. For Bangalore, the data comes from the city water board ([BWSSB data on OpenCity](https://data.opencity.in/dataset/bwssb-water-supply-lines-map-of-bengaluru)): 915 km of large pipes for the whole city, and all pipes and valves for the centre, Koramangala and Whitefield. The [original files](data/bangalore-water/README.md) are in this repository. The diameters come from the colours in a PDF map: a tool fits the page to the earth (median error 4 cm) and gives each small pipe its size. Twelve more areas, for example Mumbai, London and Vancouver, show the water pipes that [OpenStreetMap](https://www.openstreetmap.org/copyright) has there. Each one has an honest summary of the gaps.
+
+<img src="docs/images/real-area.png" alt="415 km of real water pipes in the centre of Bangalore, along the streets, with 1,396 valves and the words MAP ONLY, no verdict possible">
+
+There is **no verdict** for these places, by design. Even the good Bangalore data does not say if a valve is open or closed. No source has the water demand, the heights or the tank levels. A simulation would need invented values. A water company can give these values: its EPANET model is what the guard needs.
+
+The areas are stored files, so the product does not depend on a map server. `python tools/build_areas.py osm` reads them again.
+
+### The keys
+
+For Google Maps, put a key in `GOOGLE_MAPS_API_KEY`. The free [Maps Demo Key](https://developers.google.com/maps/documentation/javascript/demo-key) is sufficient for a test.
+
 ## Architecture
 
 Ports and adapters. The rules that decide about safety are pure Python: no network, no files, no language model. That is why they can be tested thousands of times.
@@ -281,7 +317,8 @@ water_guard/
 evals/           plain agent against guard, and 24 difficult questions
 tests/           unit, property, contract, fault and web tests
 tests/data/      reference table: the verdict for each of the 117 pipes
-tools/           builds the reference table again
+tools/           builds the reference table and the real areas again
+data/            the original files of the Bangalore water board
 ```
 
 </details>
@@ -294,6 +331,7 @@ tools/           builds the reference table again
 |---|---|
 | `POST /api/ask` with `{"question": "...", "conversation": null}` | Verdict, reasons, text, and a `conversation` key for follow-up questions |
 | `GET /api/evidence?pipe=60&limit_m=14.0614` | Pressures, tank levels, marks and scenes. Repeat `pipe` for more pipes |
+| `GET /api/areas` and `GET /api/areas/{id}` | Real pipes of real places. Never a verdict |
 | `GET /api/setup` | The drawing of the network and the default limit |
 | `GET /health/live` | The process runs |
 | `GET /health/ready` | Both solvers have really run. Without them, no closure can be SAFE |
@@ -317,6 +355,7 @@ Set them in `.env` or in the environment.
 | `WATER_GUARD_SOLVER_TOLERANCE_M` | `0.1` | Largest permitted difference between the solvers |
 | `WATER_GUARD_SOLVER_TIMEOUT_S` | `60` | Time limit for one solver run |
 | `WATER_GUARD_TRACE_CONTENT` | `true` | `false` keeps questions and answers out of the traces |
+| `WATER_GUARD_STREET_MAPS` | `true` | `false` stops all contact with map services |
 | `WATER_GUARD_WEB_PORT` | `8400` | Port of the screen |
 | `WATER_GUARD_WEB_HOST` | `127.0.0.1` | The screen has no login, so it is local by default |
 | `WATER_GUARD_WEB_ALLOWED_HOSTS` | `127.0.0.1,localhost` | Host names that the service accepts |
@@ -345,17 +384,18 @@ The tests include random inputs for the rules, solver faults (crash, hang, wrong
 - **The two solvers show *that* something is wrong, not the exact pressure.** A value such as −368.96 m is not a real pressure. It shows that the network cannot supply the demand.
 - **The screen has no login.** For more than one user, put it behind a proxy that does the sign-in.
 
-**Next:** other network files, networks with real map positions on a street map, and a review by water engineers.
+**Next:** other network files with their real positions on the street map, and a review by water engineers.
 
 ## Built on
 
 - [WNTR](https://github.com/USEPA/WNTR), the Water Network Tool for Resilience, and [EPANET](https://www.epa.gov/water-research/epanet), both from the US EPA
+- [MapLibre GL JS](https://maplibre.org), [OpenFreeMap](https://openfreemap.org) and [OpenStreetMap](https://www.openstreetmap.org/copyright) data, and Google Maps for the street maps
 - [Groq](https://groq.com) for the language models, and [Future AGI](https://futureagi.com) for traces and scores
 - Related work: [LLM-EPANET](https://arxiv.org/abs/2503.16191) connects language models to EPANET and names the judgement of physically impossible results as future work. This project starts there.
 
 ## Licence
 
-[MIT](LICENSE). WNTR, EPANET and the other packages have their own licences.
+[MIT](LICENSE). The files in `water_guard/data/areas/` have [their own licence](water_guard/data/areas/LICENCE.md): OpenStreetMap data is under the ODbL. WNTR, EPANET and the other packages have their own licences.
 
 <div align="center">
 <br>
