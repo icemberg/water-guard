@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>water-guard: check a pipe closure</title>
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+  <script type="module" src="/static/main.js"></script>
+</head>
+<body>
+  <header class="bar">
+    <h1>water-guard</h1>
+    <p id="setup-line">Loading the network…</p>
+  </header>
+
+  <main>
+    <section class="desk" aria-label="Question and answer">
+      <form id="ask">
+        <label for="question">Which pipe do you want to close?</label>
+        <textarea id="question" rows="3" autocomplete="off" spellcheck="false"
+          placeholder="Can we close pipe 60 for repair?"></textarea>
+        <div class="row">
+          <button id="send" class="primary" type="submit">Check the closure</button>
+          <button id="restart" type="button" hidden>Start again</button>
+        </div>
+        <p class="hint">Or select a pipe on the map.</p>
+      </form>
+
+      <div id="examples">
+        <h2>Try one of these</h2>
+        <ul></ul>
+      </div>
+
+      <p id="working" hidden><span class="drop" aria-hidden="true"></span>
+        <span id="working-text"></span></p>
+      <p id="problem" role="alert" hidden></p>
+      <article id="answer" hidden></article>
+      <p id="announce" class="unseen" role="status"></p>
+
+      <section id="earlier" hidden>
+        <h2>Earlier in this conversation</h2>
+        <ol></ol>
+      </section>
+    </section>
+
+    <section class="network" aria-label="Network and evidence">
+      <div class="row tools">
+        <h2 id="case-name">All pipes open</h2>
+        <fieldset id="solvers" class="switch"><legend class="unseen">Solver on the map</legend></fieldset>
+        <label class="check" id="compare-box" hidden>
+          <input type="checkbox" id="show-open"> Compare with all pipes open</label>
+      </div>
+
+      <div class="map-frame">
+        <ul class="key" aria-label="Map key">
+          <li><svg viewBox="-8 -8 16 16"><circle class="key-ok" r="5"></circle></svg>Customer, not below the limit</li>
+          <li><svg viewBox="-8 -8 16 16"><path class="key-low" d="M0-7 7 0 0 7-7 0z"></path></svg>Customer, below the limit</li>
+          <li><svg viewBox="-8 -8 16 16"><circle class="key-none" r="2.5"></circle></svg>Node with no customers</li>
+        </ul>
+        <svg id="map" role="img" aria-label="Map of the water network"></svg>
+        <div id="scene" class="scene" hidden>
+          <p class="scene-count" id="scene-count"></p>
+          <h3 id="scene-title"></h3>
+          <p id="scene-text"></p>
+          <div class="row">
+            <button type="button" id="scene-back">Back</button>
+            <button type="button" id="scene-play" class="primary">Pause</button>
+            <button type="button" id="scene-next">Next</button>
+            <button type="button" id="scene-close">Close</button>
+          </div>
+        </div>
+        <button type="button" id="explain" class="primary explain" hidden>Show me why</button>
+      </div>
+
+      <div class="row transport">
+        <button type="button" id="play">Play</button>
+        <input type="range" id="hour" min="0" max="0" value="0" aria-label="Hour of the simulation">
+        <output id="hour-text" for="hour"></output>
+        <output id="low-count"></output>
+      </div>
+
+      <figure>
+        <figcaption>
+          <span>Lowest customer pressure in each hour, metres</span>
+          <span id="chart-key"></span>
+        </figcaption>
+        <p id="chart-note"></p>
+        <div id="chart"></div>
+      </figure>
+
+      <details id="numbers">
+        <summary>All customer nodes as numbers</summary>
+        <div class="scroll"><table>
+          <thead></thead><tbody></tbody>
+        </table></div>
+      </details>
+    </section>
+  </main>
+  <div id="tip" hidden></div>
+</body>
+</html>

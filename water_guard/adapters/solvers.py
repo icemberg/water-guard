@@ -10,7 +10,7 @@ from typing import Any
 import wntr
 from pydantic import ValidationError
 
-from water_guard.domain.models import Network, SolverResult, TankSeries
+from water_guard.domain.models import Drawing, Link, Network, Place, SolverResult, TankSeries
 from water_guard.errors import NetworkFileError, SolverError, UnknownPipeError
 
 # Increase this number when a change in this file can change a result.
@@ -37,6 +37,30 @@ def load_network(path: Path) -> Network:
         pipe_ids=frozenset(model.pipe_name_list),
         # A node with no demand has no customers, for example the suction side of a pump.
         customer_nodes=tuple(n for n, node in model.junctions() if node.base_demand > 0),
+    )
+
+
+def load_drawing(path: Path) -> Drawing:
+    """Positions and names for the screen. No demand, height or diameter leaves this function."""
+    network = load_network(path)
+    model = wntr.network.WaterNetworkModel(str(path))
+    customers = set(network.customer_nodes)
+
+    def place(name: str, node: Any) -> Place:
+        kind = node.node_type.lower()
+        levels = {"min_level_m": node.min_level, "max_level_m": node.max_level} \
+            if kind == "tank" else {}
+        return Place(name=name, x=node.coordinates[0], y=node.coordinates[1],
+                     kind="customer" if name in customers else kind, **levels)
+
+    return Drawing(
+        network=network.name,
+        places=tuple(place(name, node) for name, node in model.nodes()),
+        links=tuple(
+            Link(name=name, kind=link.link_type.lower(),
+                 points=(link.start_node.coordinates, *link.vertices, link.end_node.coordinates))
+            for name, link in model.links()
+        ),
     )
 
 

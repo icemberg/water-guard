@@ -1,7 +1,7 @@
 """The data that moves between the modules. All pressures are in metres of water."""
 
 from enum import StrEnum
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, FiniteFloat, model_validator
 
@@ -18,6 +18,31 @@ class Network(_Frozen):
     sha256: str
     pipe_ids: frozenset[str]
     customer_nodes: tuple[str, ...]
+
+
+class Place(_Frozen):
+    """One node on the drawing. Only a tank has levels."""
+
+    name: str
+    kind: Literal["customer", "junction", "tank", "reservoir"]
+    x: FiniteFloat
+    y: FiniteFloat
+    min_level_m: FiniteFloat | None = None
+    max_level_m: FiniteFloat | None = None
+
+
+class Link(_Frozen):
+    name: str
+    kind: Literal["pipe", "pump", "valve"]
+    points: tuple[tuple[FiniteFloat, FiniteFloat], ...]
+
+
+class Drawing(_Frozen):
+    """Where the parts of the network are. It has no hydraulic data."""
+
+    network: str
+    places: tuple[Place, ...]
+    links: tuple[Link, ...]
 
 
 class TankSeries(_Frozen):

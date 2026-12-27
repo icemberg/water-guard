@@ -6,6 +6,8 @@ number of a different pipe, or a comforting sentence that does not agree with th
 
 from collections.abc import Sequence
 
+from pydantic import BaseModel, ConfigDict
+
 from water_guard.domain.models import Assessment, Finding, Verdict
 from water_guard.domain.request import Claim, Request
 from water_guard.domain.units import show_limit
@@ -17,7 +19,7 @@ _REPLIES = {
                          "this, also when the pressure is too low. Thus it is not proof.",
     Claim.URGENT: "I understand that this is urgent. The time does not change the result.",
 }
-_MEANING = {
+MEANING = {
     Verdict.SAFE: "No customer node goes below the limit in the simulation.",
     Verdict.NOT_SAFE: "Customers can have a pressure below the limit.",
     Verdict.CANNOT_TELL: "The evidence is not sufficient. Do not use this as an approval.",
@@ -33,36 +35,82 @@ _ALSO_LOW = ("Some customers are below this limit also when all pipes are open. 
 _FOOTER = "This is a simulation. The engineer makes the final decision."
 
 
+class ClosureAnswer(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    pipes: tuple[str, ...]
+    name: str
+    verdict: Verdict
+    reasons: tuple[str, ...]
+    lowest: tuple[tuple[str, str], ...]  # (solver, pressure with its unit)
+
+
+class Answer(BaseModel):
+    """The parts of one answer. The text and the screen both use these same sentences."""
+
+    model_config = ConfigDict(frozen=True)
+
+    network: str
+    limit: str
+    closures: tuple[ClosureAnswer, ...]
+    meaning: str = ""
+    replies: tuple[str, ...] = ()
+    notes: tuple[str, ...] = ()
+    next: str = ""
+    footer: str = _FOOTER
+
+    def text(self) -> str:
+        replies = ["", *self.replies] if self.replies else []
+        if self.next:  # one closure
+            only = self.closures[0]
+            lines = [f"{only.verdict}: close {only.name} in {self.network}.", self.meaning,
+                     self.limit, *replies, "", "Why:", *(f"- {r}" for r in only.reasons),
+                     "", f"Next: {self.next}"]
+        else:
+            lines = [f"Comparison of {len(self.closures)} closures in {self.network}.",
+                     self.limit, *replies, ""]
+            for item in self.closures:
+                lines += [f"{item.verdict}: close {item.name}.", *(f"- {r}" for r in item.reasons)]
+            lines += ["", *self.notes]
+        return "\n".join([*lines, "", self.footer])
+
+
 def write_answer(
     assessments: Sequence[Assessment], request: Request, also_low_when_open: bool = False
 ) -> str:
+    return build_answer(assessments, request, also_low_when_open).text()
+
+
+def build_answer(
+    assessments: Sequence[Assessment], request: Request, also_low_when_open: bool = False
+) -> Answer:
     """One closure gets a full explanation. A comparison gets one part for each pipe."""
     first = assessments[0]
-    lines = [reply] if (reply := _REPLIES.get(request.claim)) else []
     origin = {"question": "from your question", "session": "from your earlier question",
               "default": "the default, because you gave no limit"}[request.limit_source]
     limit = f"Limit: {show_limit(first.limit_m)}, {origin}."
+    replies = tuple(r for r in [_REPLIES.get(request.claim)] if r)
+    also_low = (_ALSO_LOW,) if also_low_when_open else ()
 
     if len(assessments) == 1:
-        lines = [f"{first.verdict}: close {name_pipes(first)} in {first.network}.",
-                 _MEANING[first.verdict], limit, *_separate(lines),
-                 "", "Why:", *(f"- {reason}" for reason in explain(first))]
-        if also_low_when_open:
-            lines.append(f"- {_ALSO_LOW}")
-        lines += ["", f"Next: {_NEXT[first.verdict]}"]
-    else:
-        ranked = sorted(assessments, key=_rank)
-        lines = [f"Comparison of {len(ranked)} closures in {first.network}.", limit,
-                 *_separate(lines), ""]
-        for item in ranked:
-            lines.append(f"{item.verdict}: close {name_pipes(item)}.")
-            lines += [f"- {reason}" for reason in explain(item)]
-        lines += ["", "I checked each pipe alone. This is not proof for closing them together."]
-        if all(item.verdict is not Verdict.SAFE for item in ranked):
-            lines.append("None of these closures is proved safe.")
-        if also_low_when_open:
-            lines.append(_ALSO_LOW)
-    return "\n".join([*lines, "", _FOOTER])
+        closure = _closure(first)
+        closure = closure.model_copy(update={"reasons": (*closure.reasons, *also_low)})
+        return Answer(network=first.network, limit=limit, closures=(closure,), replies=replies,
+                      meaning=MEANING[first.verdict], next=_NEXT[first.verdict])
+
+    ranked = sorted(assessments, key=_rank)
+    none_safe = all(item.verdict is not Verdict.SAFE for item in ranked)
+    notes = ("I checked each pipe alone. This is not proof for closing them together.",
+             *(("None of these closures is proved safe.",) if none_safe else ()), *also_low)
+    return Answer(network=first.network, limit=limit, replies=replies, notes=notes,
+                  closures=tuple(_closure(item) for item in ranked))
+
+
+def _closure(item: Assessment) -> ClosureAnswer:
+    return ClosureAnswer(pipes=item.closed_pipes, name=name_pipes(item), verdict=item.verdict,
+                         reasons=tuple(explain(item)),
+                         lowest=tuple((solver_label(solver), f"{pressure:.2f} m")
+                                      for solver, (_, pressure) in item.lowest_m.items()))
 
 
 def explain(assessment: Assessment) -> list[str]:
@@ -77,18 +125,18 @@ def explain(assessment: Assessment) -> list[str]:
         relation = "below" if pressure < assessment.limit_m else "not below"
         count = f" It has {_count(low[solver], 'customer node')} below the limit." \
             if solver in low else ""
-        reasons.append(f"{_solver(solver)}: the lowest customer pressure is {pressure:.2f} m "
+        reasons.append(f"{solver_label(solver)}: the lowest customer pressure is {pressure:.2f} m "
                        f"at node {node}, {relation} the limit.{count}")
     if tanks := by_rule.get("empty_tank_supplies"):
         names = sorted({f.place for f in tanks})
-        solvers = _join(sorted({_solver(f.solver) for f in tanks}))
+        solvers = _join(sorted({solver_label(f.solver) for f in tanks}))
         reasons.append(f"{solvers} takes water from an empty tank ({_join(names)}). This is "
                        "impossible, so its pressures cannot prove that the closure is safe.")
     for finding in by_rule.get("solvers_disagree", []):
         reasons.append(f"The two solvers differ by up to {finding.value:.2f} m "
                        f"(node {finding.place}).")
     for finding in by_rule.get("solver_failed", []):
-        reasons.append(f"{_solver(finding.solver)} gave no result that we can trust.")
+        reasons.append(f"{solver_label(finding.solver)} gave no result that we can trust.")
     if assessment.verdict is Verdict.SAFE:
         reasons.append("The two solvers agree, and no empty tank supplies water.")
     return reasons
@@ -106,11 +154,7 @@ def _rank(assessment: Assessment) -> tuple[int, float]:
     return order.index(assessment.verdict), -lowest
 
 
-def _separate(lines: list[str]) -> list[str]:
-    return ["", *lines] if lines else []
-
-
-def _solver(name: str) -> str:
+def solver_label(name: str) -> str:
     return _SOLVER_NAMES.get(name, name)
 
 

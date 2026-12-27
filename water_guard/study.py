@@ -16,6 +16,12 @@ class ClosureStudy:
 
     def check(self, network: Network, pipes: Collection[str], limit_m: float) -> Assessment:
         """Raises UnknownPipeError for a wrong name. A solver failure gives CANNOT TELL."""
+        return self.examine(network, pipes, limit_m)[0]
+
+    def examine(
+        self, network: Network, pipes: Collection[str], limit_m: float
+    ) -> tuple[Assessment, tuple[SolverResult, ...]]:
+        """The verdict, and the results that it comes from."""
         results: list[SolverResult] = []
         failures: list[Finding] = []
         for solver in self._solvers:
@@ -34,7 +40,7 @@ class ClosureStudy:
             verdict, findings = assess(results, limit_m, self._tolerance_m)
             findings = (*findings, *failures)
             fields.update(verdict=verdict.value, rules=sorted({f.rule for f in findings}))
-        return Assessment(
+        assessment = Assessment(
             network=network.name,
             closed_pipes=tuple(sorted(set(pipes))),
             limit_m=limit_m,
@@ -42,3 +48,4 @@ class ClosureStudy:
             findings=findings,
             lowest_m={r.solver: r.lowest_pressure() for r in results},
         )
+        return assessment, tuple(results)

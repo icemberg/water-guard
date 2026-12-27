@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from dotenv import load_dotenv
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 
 class Settings(BaseModel):
@@ -24,6 +24,25 @@ class Settings(BaseModel):
     # The demo has only public data. For a real network, set this to false.
     trace_content: bool = True
     log_level: str = "INFO"
+    max_stored_results: int = Field(default=5000, gt=0)  # about 0.1 MB each
+
+    # The web screen. It has no login, so it listens only on this computer by default.
+    web_host: str = "127.0.0.1"
+    web_port: int = Field(default=8400, gt=0, lt=65536)
+    web_allowed_hosts: tuple[str, ...] = ("127.0.0.1", "localhost")
+    web_trusted_proxies: tuple[str, ...] = ()  # only these can tell us the address of a user
+    web_requests_per_minute: int = Field(default=60, gt=0)  # for each address
+    web_max_parallel: int = Field(default=8, gt=0)
+    web_max_conversations: int = Field(default=1000, gt=0)
+    web_conversation_minutes: float = Field(default=60.0, gt=0)
+
+    @field_validator("web_allowed_hosts", "web_trusted_proxies", mode="before")
+    @classmethod
+    def _split(cls, value: object) -> object:
+        """In the environment, a list is one text with commas."""
+        if isinstance(value, str):
+            return tuple(part.strip() for part in value.split(",") if part.strip())
+        return value
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "Settings":

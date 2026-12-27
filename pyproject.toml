@@ -13,6 +13,8 @@ filterwarnings = [
     "error::DeprecationWarning",
     "error::PendingDeprecationWarning",
     "error::FutureWarning",
+    "error::starlette.exceptions.StarletteDeprecationWarning",
+    "error::fastapi.exceptions.FastAPIDeprecationWarning",
     "ignore::UserWarning:wntr",
 ]
 

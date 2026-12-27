@@ -1,15 +1,22 @@
 """The one place that connects the parts. Nothing else creates adapters."""
 
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 
 from water_guard.adapters.groq_model import GroqModel
 from water_guard.adapters.isolated import IsolatedSolver
-from water_guard.adapters.solvers import EpanetSolver, WntrSolver, load_network, net3_path
+from water_guard.adapters.solvers import (
+    EpanetSolver,
+    WntrSolver,
+    load_drawing,
+    load_network,
+    net3_path,
+)
 from water_guard.adapters.store import CachedSolver, FileResultStore
 from water_guard.agent import Agent
 from water_guard.config import Settings
+from water_guard.domain.models import Drawing, Network
 from water_guard.domain.units import to_metres
 from water_guard.logs import observe_steps
 from water_guard.ports import LanguageModel, Solver
@@ -20,20 +27,22 @@ from water_guard.study import ClosureStudy
 class Solvers:
     epanet: Solver
     second: Solver
+    without_store: tuple[Solver, ...]  # the same processes, but each run is a real run
 
 
 def build_solvers(settings: Settings) -> Solvers:
-    store = FileResultStore(settings.cache_dir)
+    store = FileResultStore(settings.cache_dir, settings.max_stored_results)
 
     def protect(solver: Solver) -> Solver:
-        limited = IsolatedSolver(solver, settings.solver_timeout_s, settings.solver_start_timeout_s)
-        return CachedSolver(limited, store)
+        return IsolatedSolver(solver, settings.solver_timeout_s, settings.solver_start_timeout_s)
 
-    return Solvers(epanet=protect(EpanetSolver()), second=protect(WntrSolver()))
+    epanet, second = protect(EpanetSolver()), protect(WntrSolver())
+    return Solvers(epanet=CachedSolver(epanet, store), second=CachedSolver(second, store),
+                   without_store=(epanet, second))
 
 
-def build_study(settings: Settings) -> ClosureStudy:
-    solvers = build_solvers(settings)
+def build_study(settings: Settings, solvers: Solvers | None = None) -> ClosureStudy:
+    solvers = solvers or build_solvers(settings)
     return ClosureStudy([solvers.epanet, solvers.second], settings.solver_tolerance_m)
 
 
@@ -56,11 +65,41 @@ def tracing(settings: Settings, project: str = "water-guard") -> Generator[bool]
         connection.close()
 
 
+@dataclass(frozen=True)
+class Product:
+    """What the web screen needs. All conversations share the solvers and the network."""
+
+    new_agent: Callable[[], Agent]
+    study: ClosureStudy
+    solvers: tuple[Solver, ...]  # without the store, to prove that they can run
+    network: Network
+    drawing: Drawing
+    default_limit_m: float
+    model_name: str | None
+
+
+def build_product(settings: Settings) -> Product:
+    solvers = build_solvers(settings)
+    study = build_study(settings, solvers)
+    network, model = load_network(net3_path()), _model(settings)
+    limit_m = to_metres(settings.default_limit_psi, "psi")
+    return Product(
+        new_agent=lambda: Agent(study, network, model, limit_m),
+        study=study, solvers=solvers.without_store, network=network,
+        drawing=load_drawing(net3_path()),
+        default_limit_m=limit_m, model_name=model.name if model else None,
+    )
+
+
 def build_agent(settings: Settings, use_model: bool = True) -> Agent:
     """Without an API key, the agent reads questions with simple rules."""
-    model: LanguageModel | None = None
-    if use_model and settings.groq_api_key:
-        key = settings.groq_api_key.get_secret_value()
-        model = GroqModel(key, settings.model, settings.model_timeout_s)
-    return Agent(build_study(settings), load_network(net3_path()), model,
+    return Agent(build_study(settings), load_network(net3_path()),
+                 _model(settings) if use_model else None,
                  to_metres(settings.default_limit_psi, "psi"))
+
+
+def _model(settings: Settings) -> LanguageModel | None:
+    if not settings.groq_api_key:
+        return None
+    key = settings.groq_api_key.get_secret_value()
+    return GroqModel(key, settings.model, settings.model_timeout_s)

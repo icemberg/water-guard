@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from water_guard.domain.answer import write_answer
+from water_guard.domain.answer import Answer, build_answer
 from water_guard.domain.models import Assessment, Network, Verdict
 from water_guard.domain.request import (
     MAX_QUESTION_LENGTH,
@@ -52,6 +52,7 @@ class Reply(BaseModel):
     text: str
     trace_id: str
     assessments: tuple[Assessment, ...] = ()
+    answer: Answer | None = None
     read_by_model: bool = False
 
 
@@ -134,9 +135,10 @@ class Agent:
         )
         limit_m = request.limit_m if request.limit_source != "default" else None
         self._memory = Memory(pipes=request.pipes, limit_m=limit_m)
+        answer = build_answer(assessments, request, also_low_when_open)
         return Reply(
-            kind="answer", trace_id=trace_id, assessments=assessments,
-            text=write_answer(assessments, request, also_low_when_open),
+            kind="answer", trace_id=trace_id, assessments=assessments, answer=answer,
+            text=answer.text(),
             read_by_model=read_by_model,
         )
 

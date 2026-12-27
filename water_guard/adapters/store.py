@@ -17,8 +17,9 @@ _FORMAT_VERSION = 1
 
 
 class FileResultStore:
-    def __init__(self, folder: Path) -> None:
+    def __init__(self, folder: Path, max_entries: int = 5000) -> None:
         self._folder = folder
+        self._max_entries = max_entries
 
     def get(self, key: str) -> SolverResult | None:
         path = self._path(key)
@@ -44,6 +45,16 @@ class FileResultStore:
         except OSError:
             Path(temporary).unlink(missing_ok=True)
             raise
+        self._remove_oldest()
+
+    def _remove_oldest(self) -> None:
+        """Keep a limit, so that many different questions cannot fill the disk."""
+        entries = list(self._folder.glob("*.json.gz"))
+        if len(entries) <= self._max_entries:
+            return
+        by_age = sorted(entries, key=lambda path: path.stat().st_mtime)
+        for path in by_age[: len(entries) - self._max_entries + self._max_entries // 10]:
+            path.unlink(missing_ok=True)
 
     def _path(self, key: str) -> Path:
         # The hash makes a safe file name from any key.

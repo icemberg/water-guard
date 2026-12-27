@@ -9,7 +9,7 @@ The order of trust:
 import math
 from collections.abc import Sequence
 
-from water_guard.domain.models import Finding, SolverResult, Verdict
+from water_guard.domain.models import Finding, SolverResult, TankSeries, Verdict
 
 # A tank within 1 cm of its minimum level is empty. A flow below 1 m3/h is numerical noise.
 _EMPTY_LEVEL_MARGIN_M = 0.01
@@ -47,10 +47,24 @@ def assess(
     return verdict, (*low, *doubts)
 
 
+def steps_below(pressures_m: Sequence[float], limit_m: float) -> tuple[int, ...]:
+    """The time steps with a pressure below the limit. Exactly the limit is good."""
+    return tuple(i for i, pressure in enumerate(pressures_m) if pressure < limit_m)
+
+
+def steps_of_impossible_supply(tank: TankSeries) -> tuple[int, ...]:
+    """The time steps in which an empty tank supplies water."""
+    empty = tank.min_level_m + _EMPTY_LEVEL_MARGIN_M
+    return tuple(
+        i for i, (level, flow) in enumerate(zip(tank.level_m, tank.outflow_m3h, strict=True))
+        if level <= empty and flow > _MIN_REAL_OUTFLOW_M3H
+    )
+
+
 def find_low_pressure(result: SolverResult, limit_m: float) -> list[Finding]:
     """Customer nodes that go below the limit at one time or more. Exactly the limit is good."""
-    lowest = {node: min(values) for node, values in result.pressure_m.items()}
-    below = sorted((value, node) for node, value in lowest.items() if value < limit_m)
+    below = sorted((min(values), node) for node, values in result.pressure_m.items()
+                   if steps_below(values, limit_m))
     if not below:
         return []
     value, node = below[0]
@@ -62,15 +76,10 @@ def find_empty_tank_supply(result: SolverResult) -> list[Finding]:
     """An empty tank cannot supply water. EPANET shows this for some closures, with no warning."""
     findings = []
     for name, tank in result.tanks.items():
-        empty = tank.min_level_m + _EMPTY_LEVEL_MARGIN_M
-        impossible = [
-            flow for level, flow in zip(tank.level_m, tank.outflow_m3h, strict=True)
-            if level <= empty and flow > _MIN_REAL_OUTFLOW_M3H
-        ]
-        if impossible:
+        if steps := steps_of_impossible_supply(tank):
             findings.append(
                 Finding(rule="empty_tank_supplies", solver=result.solver, place=name,
-                        value=max(impossible), count=len(impossible),
+                        value=max(tank.outflow_m3h[i] for i in steps), count=len(steps),
                         detail="time steps in which an empty tank supplies water (m3/h)")
             )
     return findings
