@@ -6,7 +6,7 @@ import re
 import sys
 import time
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
 from datetime import UTC, datetime
@@ -59,7 +59,7 @@ def current_trace_id() -> str:
 
 
 @contextmanager
-def trace(trace_id: str | None = None) -> Iterator[str]:
+def trace(trace_id: str | None = None) -> Generator[str]:
     """Give one trace ID to all log lines inside this block."""
     current = trace_id or uuid.uuid4().hex[:12]
     token = _trace_id.set(current)
@@ -70,7 +70,7 @@ def trace(trace_id: str | None = None) -> Iterator[str]:
 
 
 @contextmanager
-def log_step(step: str, **fields: Any) -> Iterator[dict[str, Any]]:
+def log_step(step: str, **fields: Any) -> Generator[dict[str, Any]]:
     """Log one step with its time. Add results to the dictionary that this gives you."""
     fields = {"step": step, **fields}
     start = time.perf_counter()

@@ -6,7 +6,7 @@ the same answer without a trace.
 
 import json
 import logging
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from typing import Any
 
@@ -33,9 +33,9 @@ class FutureAgiTracing:
         self._tracer = FITracer(provider.get_tracer("water_guard"), config=self._config)
 
     @contextmanager
-    def step(self, name: str, fields: dict[str, Any]) -> Iterator[None]:
+    def step(self, name: str, fields: dict[str, Any]) -> Generator[None]:
         """Make a span around one step. The step can add fields until it ends."""
-        with self._start(name) as span:
+        with self._start(name, fields) as span:
             try:
                 yield
             finally:
@@ -45,10 +45,10 @@ class FutureAgiTracing:
                 except Exception:  # noqa: BLE001 - a trace must never stop an answer
                     logger.warning("span not complete", extra={"fields": {"step": name}})
 
-    def _start(self, name: str) -> AbstractContextManager[Any]:
+    def _start(self, name: str, fields: dict[str, Any]) -> AbstractContextManager[Any]:
         kind = _KINDS.get(name, FiSpanKindValues.CHAIN)
         try:
-            span = self._tracer.start_span(name, fi_span_kind=kind)
+            span = self._tracer.start_span(_title(name, fields), fi_span_kind=kind)
             return use_span(span, end_on_exit=True)
         except Exception:  # noqa: BLE001 - a trace must never stop an answer
             logger.warning("span not started", extra={"fields": {"step": name}})
@@ -81,9 +81,20 @@ class FutureAgiTracing:
         span.set_output(fields.get("output", outputs))
 
 
-def connect(api_key: str, secret_key: str, with_content: bool) -> FutureAgiTracing:
+def _title(name: str, fields: dict[str, Any]) -> str:
+    """Show the solver and the pipes, so that two "solve" steps do not look the same."""
+    if "pipes" not in fields:
+        return name
+    pipes = fields["pipes"]
+    network = f"pipe {', '.join(pipes)} closed" if pipes else "no pipe closed"
+    return " ".join(str(part) for part in (name, fields.get("solver"), f"({network})") if part)
+
+
+def connect(
+    api_key: str, secret_key: str, with_content: bool, project: str = PROJECT_NAME
+) -> FutureAgiTracing:
     provider = register(
-        project_name=PROJECT_NAME,
+        project_name=project,
         project_type=ProjectType.OBSERVE,
         headers={"X-Api-Key": api_key, "X-Secret-Key": secret_key},
         verbose=False,  # the default prints the configuration to the screen

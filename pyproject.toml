@@ -8,14 +8,23 @@ requires-python = ">=3.12"
 testpaths = ["tests"]
 pythonpath = ["."]
 markers = ["slow: runs the second solver (several seconds)"]
-filterwarnings = ["ignore::DeprecationWarning", "ignore::UserWarning:wntr"]
+# Deprecated code makes a test fail. Replace it, and do not add an "ignore" here.
+filterwarnings = [
+    "error::DeprecationWarning",
+    "error::PendingDeprecationWarning",
+    "error::FutureWarning",
+    "ignore::UserWarning:wntr",
+]
 
 [tool.ruff]
 line-length = 100
 extend-exclude = ["water-guard-venv", "context"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "BLE", "S"]
+# UP051 and UP052 find deprecated code, but they are still preview rules.
+preview = true
+explicit-preview-rules = true
+select = ["E", "F", "I", "B", "UP", "BLE", "S", "NPY", "PGH", "PYI057", "UP051", "UP052"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101"]
@@ -23,6 +32,7 @@ select = ["E", "F", "I", "B", "UP", "BLE", "S"]
 [tool.mypy]
 packages = ["water_guard"]
 strict = true
+enable_error_code = ["deprecated"]
 
 [[tool.mypy.overrides]]
 module = ["wntr.*", "fi_instrumentation.*", "traceai_groq.*"]

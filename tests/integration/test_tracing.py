@@ -44,7 +44,10 @@ def test_one_question_is_one_trace_with_all_steps(recorder: Recorder) -> None:
     agent, _, _ = make_agent(form("2"))
     reply = agent.ask(QUESTION)
     spans = recorder.spans()
-    assert set(spans) == {"ask", "read", "validate", "solve", "check"}
+    assert set(spans) == {"ask", "read", "validate"} | {
+        f"{step} ({network})" for step in ("solve one", "solve two", "check")
+        for network in ("pipe 2 closed", "no pipe closed")
+    }
     root = spans["ask"]
     assert root.parent is None
     assert len({s.context.trace_id for s in recorder.exporter.get_finished_spans()}) == 1
@@ -54,7 +57,7 @@ def test_one_question_is_one_trace_with_all_steps(recorder: Recorder) -> None:
     assert values["input.value"] == QUESTION and values["output.value"] == reply.text
     assert values["water_guard.trace_id"] == reply.trace_id
     assert json.loads(values["water_guard.verdicts"]) == ["NOT SAFE"]
-    check = json.loads(attributes(spans["check"])["output.value"])
+    check = json.loads(attributes(spans["check (pipe 2 closed)"])["output.value"])
     assert set(check) >= {"verdict", "rules"}
 
 
@@ -72,8 +75,16 @@ def test_a_failed_step_is_visible_as_an_error(recorder: Recorder) -> None:
     agent, _, solver = make_agent(form("1"))
     solver.fails = MemoryError("bug")
     assert agent.ask("Close pipe 1").kind == "error"
-    assert not recorder.spans()["solve"].status.is_ok
+    assert not recorder.spans()["solve one (pipe 1 closed)"].status.is_ok
     assert not recorder.spans()["ask"].status.is_ok
+
+
+def test_a_strange_field_does_not_stop_a_step(recorder: Recorder) -> None:
+    connection = FutureAgiTracing(recorder.provider, with_content=True)
+    done = False
+    with connection.step("solve", {"pipes": 5}):
+        done = True
+    assert done
 
 
 @pytest.mark.parametrize("fault", ["start", "describe", "export"])

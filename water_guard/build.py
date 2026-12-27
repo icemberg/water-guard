@@ -1,6 +1,6 @@
 """The one place that connects the parts. Nothing else creates adapters."""
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 
@@ -38,7 +38,7 @@ def build_study(settings: Settings) -> ClosureStudy:
 
 
 @contextmanager
-def tracing(settings: Settings) -> Iterator[bool]:
+def tracing(settings: Settings, project: str = "water-guard") -> Generator[bool]:
     """Trace all steps inside this block. Gives False if there are no Future AGI keys."""
     if not (settings.fi_api_key and settings.fi_secret_key):
         yield False
@@ -46,7 +46,8 @@ def tracing(settings: Settings) -> Iterator[bool]:
     from water_guard.adapters.tracing import connect
 
     connection = connect(settings.fi_api_key.get_secret_value(),
-                         settings.fi_secret_key.get_secret_value(), settings.trace_content)
+                         settings.fi_secret_key.get_secret_value(), settings.trace_content,
+                         project)
     observe_steps(connection.step)
     try:
         yield True
