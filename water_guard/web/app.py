@@ -3,6 +3,8 @@
 `/api/ask` gives the same answer as the command line. `/api/evidence` gives the data to draw it.
 """
 
+import mimetypes
+import secrets
 import threading
 from collections.abc import AsyncGenerator, Generator
 from contextlib import asynccontextmanager, contextmanager
@@ -12,7 +14,7 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, FiniteFloat
 from starlette.exceptions import HTTPException
@@ -23,17 +25,26 @@ from water_guard.agent import Reply
 from water_guard.build import Product
 from water_guard.config import Settings
 from water_guard.domain.answer import Answer
+from water_guard.domain.areas import AreaFacts, DrawnArea, draw
 from water_guard.domain.evidence import Evidence, build_evidence
 from water_guard.domain.models import Drawing
 from water_guard.domain.request import MAX_PIPES, MAX_QUESTION_LENGTH
 from water_guard.domain.units import show_limit
 from water_guard.errors import UnknownPipeError
 from water_guard.logs import log_step, logger, trace
-from water_guard.web.guards import RequestGuard, error_response
+from water_guard.web.guards import (
+    OPENFREEMAP_PATH,
+    RequestGuard,
+    error_response,
+    google_headers,
+)
 from water_guard.web.limits import Conversations, RequestLimit
 
 _STATIC = Path(__file__).parent / "static"
 _WAIT_FOR_PLACE_S = 10.0
+# The Windows registry can give a different type for these files, and the browser then stops them.
+for _ending in (".js", ".mjs"):
+    mimetypes.add_type("text/javascript", _ending)
 
 
 class Question(BaseModel):
@@ -58,6 +69,15 @@ class Setup(BaseModel):
     max_question_length: int
     reads_with: str
     solver_version: str
+    street_maps: list[str]  # in the order to try them
+
+
+class AreaChoice(BaseModel):
+    id: str
+    name: str
+    country: str
+    source: str
+    facts: AreaFacts
 
 
 class Busy(Exception):
@@ -132,13 +152,31 @@ def create_app(product: Product, settings: Settings) -> FastAPI:
         with place(), trace(), log_step("evidence", pipes=pipes):
             return build_evidence(*product.study.examine(product.network, pipes, limit_m))
 
+    has_google = settings.street_maps and settings.google_maps_api_key is not None
+    street_maps = (["google"] if has_google else []) + ["openfreemap"] * settings.street_maps
+
     @app.get("/api/setup")
     def setup() -> Setup:
         return Setup(
             drawing=product.drawing, default_limit=show_limit(product.default_limit_m),
             default_limit_m=product.default_limit_m, max_question_length=MAX_QUESTION_LENGTH,
             reads_with=product.model_name or "rules", solver_version=f"WNTR {version('wntr')}",
+            street_maps=street_maps if product.drawing.position else [],
         )
+
+    area_choices = [AreaChoice(id=a.id, name=a.name, country=a.country, source=a.source,
+                               facts=a.facts) for a in product.areas.values()]
+
+    @app.get("/api/areas")
+    def areas() -> list[AreaChoice]:
+        """Real places. They have pipes to look at, and never a verdict."""
+        return area_choices
+
+    @app.get("/api/areas/{area_id}")
+    def area(area_id: str) -> DrawnArea:
+        if area_id not in product.areas:
+            raise HTTPException(404)
+        return draw(product.areas[area_id])
 
     @app.get("/health/live")
     def live() -> dict[str, str]:
@@ -155,6 +193,18 @@ def create_app(product: Product, settings: Settings) -> FastAPI:
     def page() -> FileResponse:
         return FileResponse(_STATIC / "index.html")
 
+    @app.get("/basemap/google")
+    def google_map() -> HTMLResponse:
+        if not has_google:
+            raise HTTPException(404)
+        nonce = secrets.token_urlsafe(16)
+        page = (_STATIC / "basemap/google.html").read_text(encoding="utf-8")
+        page = page.replace("{nonce}", nonce).replace("{key}", settings.google_maps_api_key or "")
+        return HTMLResponse(page, headers=google_headers(nonce))
+
+    if settings.street_maps:
+        app.mount(OPENFREEMAP_PATH, StaticFiles(directory=_STATIC / "basemap/openfreemap",
+                                                html=True), name="openfreemap")
     app.mount("/static", StaticFiles(directory=_STATIC), name="static")
     _add_error_answers(app)
     return app

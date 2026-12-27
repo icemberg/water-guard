@@ -1,6 +1,8 @@
 // Connects the question, the answer and the drawing. The server makes each verdict and sentence.
 
-import { ask, getEvidence, getSetup, RequestProblem } from "./api.js";
+import { Basemap, SOURCES } from "./basemap.js";
+import { ask, getArea, getAreas, getEvidence, getSetup, RequestProblem } from "./api.js";
+import { AreaMap, PLACES } from "./area.js";
 import { LOWEST_ON_CHART, PressureChart } from "./chart.js";
 import { html, metres, svg, wantsMotion } from "./draw.js";
 import { NetworkMap } from "./map.js";
@@ -17,6 +19,8 @@ const PLATE = { "SAFE": "safe", "NOT SAFE": "not-safe", "CANNOT TELL": "cannot-t
 
 let setup;
 let map;
+let basemap = null;
+let areaMap = null;     // a real area on the screen, or null for the simulated network
 let conversation = null;
 let turn = 0;         // each question and each selection gets a number, and an old reply is ignored
 let current = null;   // the evidence on the screen
@@ -42,7 +46,10 @@ async function start() {
     map = new NetworkMap($("map"), setup.drawing, {
       onPipe: (pipe) => writeQuestion(`Can we close pipe ${pipe} for repair?`),
       onPoint: showMapTip, onLeave: hideTip,
+      onView: (camera) => areaMap ?? basemap?.move(camera),
+      onUserMove: () => { story.pause(); showSceneState(); hideTip(); },
     });
+    if (setup.street_maps.length) offerStreetMaps(setup.street_maps, setup.drawing.position.note);
     $("question").maxLength = setup.max_question_length;
     const pipes = setup.drawing.links.filter((l) => l.kind === "pipe").length;
     $("setup-line").textContent = `${setup.drawing.network}, ${pipes} pipes. Limit ${setup.default_limit}, if you do not give one.`;
@@ -51,17 +58,145 @@ async function start() {
       button.addEventListener("click", () => writeQuestion(text));
       return html("li", {}, button);
     }));
+    offerAreas(await getAreas());
     map.showNothing();
     normal = prepare(await getEvidence([], setup.default_limit_m));
-    if (turn === 0) showEvidence(normal);
+    if (turn === 0 && !areaMap) showEvidence(normal);
   } catch (error) {
     showProblem(error, "The network cannot be shown.");
   }
 }
 
+// ---------- the street map behind the network
+
+function offerStreetMaps(names, note) {
+  basemap = new Basemap($("basemap"), names, showBasemapState);
+  const box = $("backgrounds");
+  const options = [["", "Drawing"], ...names.map((name) => [name, SOURCES[name].label])];
+  box.append(...options.map(([name, label]) => {
+    const input = html("input", { type: "radio", name: "background", value: name });
+    input.checked = !name;
+    input.addEventListener("change", () => (name ? basemap.use(name) : basemap.off()));
+    return html("label", {}, input, label);
+  }));
+  basemap.note = note;
+  box.hidden = false;
+  map.sendCamera();
+}
+
+function showBasemapState({ name, state, failed }) {
+  const isOn = state === "starting" || state === "ready";
+  $("stage").classList.toggle("in-street", state === "ready");
+  if (!areaMap) $("map-note").textContent = basemap.note;
+  $("map-note").hidden = !(isOn || areaMap);
+  for (const input of $("backgrounds").querySelectorAll("input")) input.checked = input.value === (name ?? "");
+  const label = SOURCES[name]?.label;
+  const now = { starting: `${label} is loading\u2026`, ready: failed.length ? `This is ${label}.` : "",
+    off: "", "none left": "This is the drawing without a street map." }[state];
+  $("map-message").textContent = [...failed, now].join(" ").trim();
+  $("map-message").hidden = !$("map-message").textContent;
+}
+
+$("nearer").addEventListener("click", () => { story.pause(); showSceneState(); (areaMap ?? map).zoomBy(0.7); });
+$("farther").addEventListener("click", () => { story.pause(); showSceneState(); (areaMap ?? map).zoomBy(1 / 0.7); });
+$("show-all").addEventListener("click", () => { story.pause(); showSceneState(); (areaMap ?? map).showAll(); });
+
 function writeQuestion(text) {
   $("question").value = text;
   $("question").focus();
+}
+
+// ---------- real areas: pipes to look at, and never a verdict
+
+function offerAreas(areas) {
+  if (!areas.length) return;
+  const groups = Map.groupBy(areas, (area) => area.country);
+  const choice = (value, text) => { const o = html("option", {}, text); o.value = value; return o; };
+  $("network").replaceChildren(
+    html("optgroup", { label: "Simulation, with a verdict" }, choice("", `${setup.drawing.network} (test network)`)),
+    ...[...groups].map(([country, items]) => html("optgroup", { label: `${country}: real pipes, map only` },
+      ...items.map((a) => choice(a.id, `${a.name} \u2013 ${a.source.split(/[ ,]/)[0]}, ${a.facts.pipes ? `${a.facts.length_km} km` : "no pipes"}`)))));
+  $("choose").hidden = false;
+}
+
+$("network").addEventListener("change", () => ($("network").value ? openArea($("network").value) : closeArea()));
+
+async function openArea(id) {
+  startAgain(); // a verdict for the simulated network must not stand next to a real place
+  const mine = ++turn;
+  story.close();
+  clock.stop();
+  try {
+    const area = await getArea(id);
+    if (mine !== turn) return;
+    areaMap?.close();
+    const canvas = svg("svg", { id: "area-map", role: "img", "aria-label": `Water pipes in ${area.name}` });
+    $("area-holder").replaceChildren(canvas);
+    document.body.classList.add("in-area");
+    $("area-holder").hidden = $("area-key").hidden = $("area").hidden = false;
+    $("net-key").hidden = true;
+    areaMap = new AreaMap(canvas, area, { onPoint: showAreaTip, onLeave: hideTip, onUserMove: hideTip,
+      onView: (camera) => basemap?.move(camera) });
+    $("case-name").textContent = area.name;
+    $("map-note").textContent = `${area.facts.pipes ? `Real pipes from ${area.source}` : `${area.source}: no water pipes are drawn here`}, ${area.read_on}. The data is not complete.`;
+    $("map-note").hidden = false;
+    drawArea(area);
+    areaMap.sendCamera();
+    if (basemap && !$("backgrounds").querySelector("input:checked").value) basemap.use("openfreemap");
+  } catch (error) {
+    if (mine !== turn) return;
+    closeArea();
+    showProblem(error, "This area cannot be shown.");
+  }
+}
+
+function closeArea() {
+  areaMap?.close();
+  areaMap = null;
+  document.body.classList.remove("in-area");
+  $("area-holder").replaceChildren();
+  $("area").replaceChildren();
+  $("area-holder").hidden = $("area-key").hidden = $("area").hidden = true;
+  $("net-key").hidden = false;
+  $("network").value = "";
+  startAgain();
+  if (basemap) $("map-note").textContent = basemap.note;
+  $("map-note").hidden = !$("backgrounds").querySelector("input:checked")?.value;
+  map.sendCamera();
+}
+
+function drawArea(area) {
+  const { pipes, length_km: length, with_diameter: sized, main_sizes: mainSizes, over_300_mm: over, up_to_300_mm: upTo, groups, largest_group: largest, places, valves } = area.facts;
+  $("place-key").hidden = !places;
+  $("valve-key").hidden = !valves;
+  const link = html("a", { href: area.source_url, target: "_blank", rel: "noreferrer" }, area.source);
+  const back = html("button", { type: "button", class: "primary" }, `Back to ${setup.drawing.network}`);
+  back.addEventListener("click", closeArea);
+  $("area").replaceChildren(
+    html("div", { class: "plate map-only" }, html("span", { class: "plate-verdict" }, "MAP ONLY"),
+      html("span", { class: "plate-pipe" }, pipes ? `${length} km` : "0 km"),
+      html("span", { class: "plate-word" }, "water pipes"), html("span", { class: "plate-values" }, "No verdict possible")),
+    html("p", { class: "meaning" }, area.note),
+    html("h3", {}, "What the data has"),
+    ...(area.remark ? [html("p", {}, area.remark)] : []),
+    html("ul", {}, ...[
+      pipes ? `${pipes} pipe${pipes === 1 ? "" : "s"} that touch this area, ${length} km in total` : "No water pipes",
+      ...(pipes ? [`${sized} of ${pipes} with an exact diameter`,
+        ...(mainSizes.length ? [`Most frequent: ${mainSizes.map(([size, km]) => `${size} mm (${km} km)`).join(", ")}`] : []),
+        ...(over || upTo ? [`${over} larger than 300 mm, and ${upTo} of 300 mm or less`] : []),
+        groups === 1 ? "All pipes are connected" : `${groups} separate groups. The largest has ${largest} connected pipe${largest === 1 ? "" : "s"}`] : []),
+      places ? `${places} water towers, works, pumping stations and tanks` : "No water towers, works, pumping stations or tanks",
+      ...(valves ? [`${valves} valves. The data does not say if a valve is open or closed`] : [])].map((text) => html("li", {}, text))),
+    html("h3", {}, "What a verdict needs"),
+    html("p", {}, "The simulation file of the water company: an EPANET model with all pipes, heights, demand, tanks, pumps and valves."),
+    html("p", { class: "quiet" }, "Source: ", link, `, licence ${area.licence}, read on ${area.read_on}.`),
+    html("div", { class: "row" }, back));
+  $("announce").textContent = `${area.name}. Map only, no verdict possible.`;
+}
+
+function showAreaTip(item, event) {
+  if (item.kind) return showTip([PLACES[item.kind], ...(item.name ? [item.name] : []), ...(item.diameter_mm ? [[`${item.diameter_mm} mm`, "diameter"]] : [])], event);
+  return showTip([item.name || "Water pipe", item.over_mm ? `Larger than ${item.over_mm} mm` : item.up_to_mm ? `${item.up_to_mm} mm or less` : item.diameter_mm === null ? "Diameter not known" : [`${item.diameter_mm} mm`, "diameter"]], event);
 }
 
 // ---------- question and answer
@@ -78,7 +213,9 @@ $("question").addEventListener("keydown", (event) => {
     $("ask").requestSubmit();
   }
 });
-$("restart").addEventListener("click", () => {
+$("restart").addEventListener("click", () => { startAgain(); writeQuestion(""); });
+
+function startAgain() {
   turn += 1;
   conversation = null;
   earlier.length = 0;
@@ -86,9 +223,8 @@ $("restart").addEventListener("click", () => {
   $("restart").hidden = true;
   $("examples").hidden = false;
   setWorking(null);
-  writeQuestion("");
   if (normal) showEvidence(normal);
-});
+}
 
 async function send(question) {
   const mine = ++turn;

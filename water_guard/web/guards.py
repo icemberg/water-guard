@@ -12,14 +12,39 @@ _MAX_BODY_BYTES = 16_384
 _HEADERS = {
     # Only our own files. No code in the page itself, so an injected text cannot run.
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; "
-                               "img-src 'self'; connect-src 'self'; form-action 'none'; "
-                               "base-uri 'none'; frame-ancestors 'none'",
+                               "img-src 'self'; connect-src 'self'; frame-src 'self'; "
+                               "form-action 'none'; base-uri 'none'; frame-ancestors 'none'",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "Cross-Origin-Opener-Policy": "same-origin",
     "Cross-Origin-Resource-Policy": "same-origin",
     "Permissions-Policy": "camera=(), geolocation=(), microphone=()",
 }
+
+
+OPENFREEMAP_PATH = "/basemap/openfreemap"
+_OPENFREEMAP_POLICY = (
+    "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; "
+    "img-src 'self' data: blob: https://tiles.openfreemap.org; "
+    "connect-src 'self' https://tiles.openfreemap.org; "
+    "form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
+)
+
+
+def google_headers(nonce: str) -> dict[str, str]:
+    """The rules that Google asks for. They apply only to the frame with the Google map."""
+    return {
+        "Content-Security-Policy":
+            f"default-src 'none'; script-src 'nonce-{nonce}' 'strict-dynamic' https: blob:; "
+            "img-src 'self' https://*.googleapis.com https://*.gstatic.com *.google.com "
+            "*.googleusercontent.com data:; frame-src *.google.com; "
+            "connect-src 'self' https://*.googleapis.com *.google.com https://*.gstatic.com "
+            "data: blob:; font-src https://fonts.gstatic.com; "
+            f"style-src 'nonce-{nonce}' https://fonts.googleapis.com; worker-src blob:; "
+            "form-action 'none'; base-uri 'none'; frame-ancestors 'self'",
+        # Google compares this address with the addresses that the key permits.
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+    }
 
 
 class RequestGuard:
@@ -37,7 +62,11 @@ class RequestGuard:
             if message["type"] == "http.response.start":
                 status = message["status"]
                 headers = MutableHeaders(scope=message)
-                headers.update(_HEADERS)
+                if scope["path"].startswith(OPENFREEMAP_PATH):
+                    # Also for the worker file: a worker follows the rules of its own response.
+                    headers["Content-Security-Policy"] = _OPENFREEMAP_POLICY
+                for name, value in _HEADERS.items():
+                    headers.setdefault(name, value)
                 headers["Cache-Control"] = (
                     "no-store" if scope["path"].startswith("/api/") else "no-cache"
                 )

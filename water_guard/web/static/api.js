@@ -21,6 +21,10 @@ async function request(path, options = {}, limitMs = 60_000) {
   return body;
 }
 
+export const getAreas = () => request("/api/areas");
+
+export const getArea = (id) => request(`/api/areas/${encodeURIComponent(id)}`);
+
 export const getSetup = () => request("/api/setup");
 
 export const ask = (question, conversation) => request("/api/ask", {

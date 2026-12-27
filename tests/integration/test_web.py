@@ -6,6 +6,7 @@ import re
 import threading
 import time
 from collections.abc import Collection, Iterator
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -17,13 +18,19 @@ from tests.integration.test_agent import LIMIT, ScriptedModel, TwoPipeSolver
 from water_guard.agent import Agent
 from water_guard.build import Product
 from water_guard.config import Settings
-from water_guard.domain.models import Drawing, Link, Network, Place, SolverResult
+from water_guard.domain.areas import Area, RealPipe
+from water_guard.domain.models import Drawing, Link, MapPosition, Network, Place, SolverResult
 from water_guard.errors import SolverError
 from water_guard.logs import JsonFormatter, logger
 from water_guard.study import ClosureStudy
 from water_guard.web.app import create_app
 from water_guard.web.limits import Conversations, RequestLimit
 
+AREA = Area(
+    id="testville", name="Testville", country="Nowhere", source="Test map", licence="none",
+    source_url="https://example.com", read_on=date(2026, 12, 27), west=77.5, south=12.9, east=77.6,
+    north=13.0, pipes=(RealPipe(points=((77.51, 12.91), (77.52, 12.92)), diameter_mm=300),),
+)
 STATIC = Path(__file__).parents[2] / "water_guard/web/static"
 DRAWING = Drawing(
     network="Tiny", links=(Link(name="1", kind="pipe", points=((0, 0), (1, 1))),),
@@ -31,12 +38,12 @@ DRAWING = Drawing(
 )
 
 
-def make_client(solver: Any = None, **settings: Any) -> TestClient:
+def make_client(solver: Any = None, drawing: Drawing = DRAWING, **settings: Any) -> TestClient:
     solvers = (solver or TwoPipeSolver("one"), TwoPipeSolver("two"))
     study = ClosureStudy(solvers, 0.1)
     product = Product(new_agent=lambda: Agent(study, NETWORK, None, LIMIT), study=study,
-                      solvers=solvers, network=NETWORK, drawing=DRAWING, default_limit_m=LIMIT,
-                      model_name=None)
+                      solvers=solvers, network=NETWORK, drawing=drawing, default_limit_m=LIMIT,
+                      model_name=None, areas={"testville": AREA})
     app = create_app(product, Settings(web_allowed_hosts=("testserver",), **settings))
     return TestClient(app, raise_server_exceptions=False)
 
@@ -203,8 +210,59 @@ def test_the_request_limit_opens_again() -> None:
 def test_the_page_has_no_unsafe_html_and_makes_no_decision() -> None:
     page = (STATIC / "index.html").read_text(encoding="utf-8")
     assert not re.search(r"\son\w+=|style=|<script(?![^>]*src=)|https?://", page)
-    scripts = "".join(p.read_text(encoding="utf-8") for p in STATIC.glob("*.js"))
+    scripts = "".join(p.read_text(encoding="utf-8") for p in STATIC.rglob("*.js"))
     unsafe = r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\("
     assert not re.search(unsafe, scripts)
     # The browser compares no pressure with the limit. The server sends the marks.
     assert not re.search(r"[<>]=?\s*(?:\w+\.)*limit", scripts, re.IGNORECASE)
+
+
+POSITIONED = DRAWING.model_copy(update={"position": MapPosition(note="not real")})
+
+
+@pytest.mark.parametrize(("settings", "drawing", "maps"), [
+    ({}, POSITIONED, ["openfreemap"]),
+    ({"google_maps_api_key": "a-Key_1"}, POSITIONED, ["google", "openfreemap"]),
+    ({"google_maps_api_key": "a-Key_1", "street_maps": False}, POSITIONED, []),
+    ({"google_maps_api_key": "a-Key_1"}, DRAWING, []),  # no position: no street map
+])
+def test_the_screen_offers_only_possible_street_maps(
+    settings: Any, drawing: Drawing, maps: list[str]
+) -> None:
+    with make_client(drawing=drawing, **settings) as client:
+        assert client.get("/api/setup").json()["street_maps"] == maps
+        google = "google_maps_api_key" in settings and settings.get("street_maps", True)
+        assert client.get("/basemap/google").status_code == (200 if google else 404)
+        is_on = settings.get("street_maps", True)
+        assert client.get("/basemap/openfreemap/").status_code == (200 if is_on else 404)
+
+
+def test_each_map_frame_has_its_own_rules_and_the_page_stays_strict() -> None:
+    with make_client(google_maps_api_key="a-Key_1") as client:
+        page = client.get("/").headers["Content-Security-Policy"]
+        assert "google" not in page and "openfreemap.org" not in page and "unsafe" not in page
+        google = client.get("/basemap/google")
+        policy = google.headers["Content-Security-Policy"]
+        assert "frame-ancestors 'self'" in policy and "unsafe" not in policy
+        assert google.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
+        nonce = policy.split("nonce-")[1].split("'")[0]
+        assert google.text.count(f'nonce="{nonce}"') == 2 and 'data-key="a-Key_1"' in google.text
+        assert client.get("/basemap/google").headers["Content-Security-Policy"] != policy
+        worker = client.get("/basemap/openfreemap/vendor/maplibre-gl-worker.mjs")
+        assert worker.headers["Content-Type"].startswith("text/javascript")
+        assert "https://tiles.openfreemap.org" in worker.headers["Content-Security-Policy"]
+
+
+def test_a_key_cannot_put_code_into_the_page() -> None:
+    with pytest.raises(ValueError, match="google_maps_api_key"):
+        Settings(google_maps_api_key='"><script>')
+
+
+def test_a_real_area_has_pipes_and_never_a_verdict(client: TestClient) -> None:
+    (choice,) = client.get("/api/areas").json()
+    assert (choice["id"], choice["facts"]["pipes"]) == ("testville", 1)
+    area = client.get("/api/areas/testville")
+    assert area.json()["pipes"][0]["diameter_mm"] == 300
+    assert "no verdict" in area.json()["note"]
+    assert "SAFE" not in area.text
+    assert client.get("/api/areas/nothing").status_code == 404

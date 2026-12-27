@@ -52,6 +52,37 @@ textarea { width: 100%; padding: 0.7rem 0.8rem; border: 1px solid var(--pipe); b
 #working { display: flex; gap: 0.7rem; }
 .drop { flex: none; width: 0.9rem; height: 0.9rem; margin-top: 0.3rem; border: 3px solid var(--line); border-top-color: var(--epanet); border-radius: 50%; animation: turn 0.9s linear infinite; }
 
+#choose { display: grid; gap: 0.4rem; }
+#choose label { font: 600 1.0625rem/1.3 var(--plate); }
+select { width: 100%; padding: 0.55rem 0.7rem; border: 1px solid var(--pipe); border-radius: 6px; background: #fff; color: inherit; font: inherit; }
+
+/* ---------- a real area: everything about a simulation is away */
+.in-area :is(#ask, #examples, #answer, #earlier, #working, #solvers, #compare-box, .transport, figure, #numbers, #explain, #scene, #map) { display: none !important; }
+.in-area .stage { height: clamp(24rem, calc(100vh - 12rem), 60rem); }
+.area { display: grid; gap: 0.75rem; }
+.area ul { display: grid; gap: 0.4rem; padding-left: 1.1rem; }
+.area a { color: var(--epanet); }
+.plate.map-only { --face: #42606a; }
+.real-pipe .hit { fill: none; stroke: transparent; stroke-width: calc(14px * var(--mark, 1)); pointer-events: stroke; }
+.real-pipe .edge { fill: none; stroke: #fff; stroke-width: calc(7px * var(--mark, 1)); stroke-linejoin: round; pointer-events: none; }
+.real-pipe .line { fill: none; stroke: var(--epanet); stroke-width: calc(3px * var(--mark, 1)); stroke-linejoin: round; pointer-events: none; }
+.real-pipe.large .line { stroke-width: calc(4.5px * var(--mark, 1)); }
+.real-pipe.small .line { stroke-width: calc(2px * var(--mark, 1)); }
+.real-pipe.unknown .line { stroke-dasharray: calc(7px * var(--mark, 1)) calc(4px * var(--mark, 1)); }
+.many .real-pipe .line { stroke-width: calc(3px * var(--mark, 1)); }
+.many .real-pipe.small .line { stroke-width: calc(1.3px * var(--mark, 1)); }
+.many .real-pipe .edge { stroke-width: calc(4.4px * var(--mark, 1)); }
+.many .real-pipe.small .edge { stroke-width: calc(2.6px * var(--mark, 1)); }
+#area-map:not(.many) .real-pipe:hover .line { stroke: var(--ink); }
+.real-place rect { fill: var(--ink); stroke: #fff; stroke-width: 1.5; }
+.valve-dot { fill: #fff; stroke: var(--ink); stroke-width: 1.4; }
+.valve-key { display: inline-block; width: 0.6rem; height: 0.6rem; margin-right: 0.4rem; border: 2px solid var(--ink); border-radius: 50%; background: #fff; }
+.pipe-key { display: inline-block; width: 1.5rem; margin-right: 0.4rem; border-top: 3px solid var(--epanet); vertical-align: 0.25em; }
+.pipe-key.large { border-top-width: 5px; }
+.pipe-key.small { border-top-width: 2px; }
+.pipe-key.unknown { border-top-style: dashed; }
+.place-key { display: inline-block; width: 0.6rem; height: 0.6rem; margin-right: 0.4rem; background: var(--ink); }
+
 /* ---------- the answer */
 #answer { display: grid; gap: 0.75rem; }
 #answer ul { display: grid; gap: 0.4rem; padding-left: 1.1rem; }
@@ -77,7 +108,7 @@ button.plate[aria-pressed="true"] { outline: 3px solid var(--ink); outline-offse
 .reference span { flex: 1 1 12rem; }
 
 /* ---------- the network */
-.network { display: grid; gap: 0.75rem; align-content: start; min-width: 0; }
+.network { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; align-content: start; min-width: 0; }
 .tools { min-height: 2.4rem; }
 .tools h2 { margin-right: auto; font-size: 1.25rem; }
 .switch { display: flex; margin: 0; padding: 0; border: 0; }
@@ -86,26 +117,46 @@ button.plate[aria-pressed="true"] { outline: 3px solid var(--ink); outline-offse
 .switch label:last-of-type { margin-left: -1px; border-radius: 0 6px 6px 0; }
 .switch input { position: absolute; opacity: 0; }
 .switch label:has(:checked) { color: #fff; }
+.switch label:has(:checked) { border-color: var(--ink); background: var(--ink); }
 .switch .epanet:has(:checked) { border-color: var(--epanet); background: var(--epanet); }
 .switch .wntr:has(:checked) { border-color: #935800; background: #935800; }
 .switch label:has(:focus-visible) { outline: 3px solid var(--ink); outline-offset: 2px; }
 .check { cursor: pointer; }
 
 .map-frame { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--sheet); }
-#map { display: block; width: 100%; height: clamp(22rem, calc(100vh - 27.5rem), 46rem); }
+.stage { position: relative; height: clamp(22rem, calc(100vh - 27.5rem), 46rem); overflow: hidden; }
+#map, #area-map { position: absolute; inset: 0; display: block; width: 100%; height: 100%; cursor: grab; }
+#map:active, #area-map:active { cursor: grabbing; }
+#basemap, #basemap iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+#basemap iframe { opacity: 0; transition: opacity 0.5s; }
+#basemap iframe.is-ready { opacity: 1; }
+/* The lowest part belongs to the street map: its name and its links must stay visible and usable. */
+.in-street #map, .in-street #area-map { clip-path: inset(0 0 27px 0); }
+#map-note { padding: 0.35rem 0.9rem; background: #ffe9a8; font-size: 0.875rem; font-weight: 600; }
+.in-story #map-note { grid-column: 1; }
+#map-message { padding: 0.4rem 0.8rem; border-left: 4px solid var(--epanet); background: var(--sheet); font-size: 0.9375rem; }
+.zoom { position: absolute; top: 0.6rem; right: 0.6rem; display: grid; }
+.zoom button { width: 2.4rem; padding: 0.25rem 0; border-radius: 0; background: #fff; }
+.zoom button + button { margin-top: -1px; }
+.zoom button:first-child { border-radius: 6px 6px 0 0; }
+.zoom button:last-child { border-radius: 0 0 6px 6px; }
+.mark { transform: scale(var(--mark, 1)); }
 .key { display: flex; flex-wrap: wrap; gap: 0.1rem 1.25rem; padding: 0.45rem 0.9rem; border-bottom: 1px solid var(--line); list-style: none; font-size: 0.8125rem; }
 .key svg { width: 1rem; height: 1rem; margin-right: 0.4rem; vertical-align: -0.2rem; }
 .key-ok { fill: var(--ok); }
 .key-low { fill: var(--low); }
 .key-none { fill: var(--pipe); }
-.explain { position: absolute; right: 1rem; bottom: 1rem; }
+.explain { position: absolute; right: 1rem; bottom: 2.75rem; }
 
 .hit { fill: transparent; stroke: none; }
-.link .hit { fill: none; stroke: transparent; stroke-width: 13; pointer-events: stroke; }
-.link .line { fill: none; stroke: var(--pipe); stroke-width: 1.8; stroke-linejoin: round; pointer-events: none; }
+.link .hit { fill: none; stroke: transparent; stroke-width: calc(13px * var(--mark, 1)); pointer-events: stroke; }
+.link .line { fill: none; stroke: var(--pipe); stroke-width: calc(1.8px * var(--mark, 1)); stroke-linejoin: round; pointer-events: none; }
+.link .edge { display: none; fill: none; stroke: #fff; stroke-width: calc(6px * var(--mark, 1)); stroke-linejoin: round; pointer-events: none; }
+.in-street .link .edge { display: inline; }
+.in-street .link .line { stroke: #35596a; stroke-width: calc(2.6px * var(--mark, 1)); }
 .link.pipe { cursor: pointer; }
-.link.pipe:hover .line { stroke: var(--epanet); stroke-width: 4; }
-.link.closed .line { stroke: var(--ink); stroke-width: 3; stroke-dasharray: 5 5; }
+.link.pipe:hover .line { stroke: var(--epanet); stroke-width: calc(4px * var(--mark, 1)); }
+.link.closed .line { stroke: var(--ink); stroke-width: calc(3px * var(--mark, 1)); stroke-dasharray: 5 5; }
 .pump-body { fill: var(--sheet); stroke: var(--ink-soft); stroke-width: 1.5; }
 .pump-arrow { fill: var(--ink-soft); }
 .bow { fill: var(--ink); stroke: var(--ink); stroke-width: 2.2; stroke-linejoin: round; animation: shut 1.3s ease-in both; }
@@ -144,10 +195,10 @@ button.plate[aria-pressed="true"] { outline: 3px solid var(--ink); outline-offse
 .tank.focus .rim { stroke-width: 3.5; }
 
 /* The explanation stands next to the map and never covers a part of it. */
-.map-frame.in-story { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; grid-template-rows: auto 1fr; }
+.map-frame.in-story { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; grid-template-rows: auto auto 1fr; }
 .in-story .key { grid-column: 1; }
-.in-story #map { grid-column: 1; }
-.scene { display: flex; flex-direction: column; grid-column: 2; grid-row: 1 / span 2; padding: 1rem 1.2rem; background: var(--ink); color: #fff; }
+.in-story .stage { grid-column: 1; grid-row: 3; }
+.scene { display: flex; flex-direction: column; grid-column: 2; grid-row: 1 / span 3; padding: 1rem 1.2rem; background: var(--ink); color: #fff; }
 .scene .row { gap: 0.4rem; margin-top: auto; }
 .scene button { padding: 0.4rem 0.7rem; }
 .scene h3 { font-size: 1.1875rem; }
@@ -208,7 +259,7 @@ thead th { position: sticky; top: 0; background: var(--film); }
 
 @media (max-width: 62rem) {
   main { grid-template-columns: minmax(0, 1fr); padding: 1rem; }
-  #map { height: 28rem; }
+  .stage { height: 28rem; }
   .transport { flex-wrap: wrap; }
   .transport input { flex-basis: 10rem; }
 }

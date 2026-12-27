@@ -16,6 +16,11 @@
 
   <main>
     <section class="desk" aria-label="Question and answer">
+      <div id="choose" hidden>
+        <label for="network">Network</label>
+        <select id="network"></select>
+      </div>
+      <article id="area" class="area" hidden></article>
       <form id="ask">
         <label for="question">Which pipe do you want to close?</label>
         <textarea id="question" rows="3" autocomplete="off" spellcheck="false"
@@ -48,17 +53,36 @@
       <div class="row tools">
         <h2 id="case-name">All pipes open</h2>
         <fieldset id="solvers" class="switch"><legend class="unseen">Solver on the map</legend></fieldset>
+        <fieldset id="backgrounds" class="switch" hidden><legend class="unseen">Background of the map</legend></fieldset>
         <label class="check" id="compare-box" hidden>
           <input type="checkbox" id="show-open"> Compare with all pipes open</label>
       </div>
 
+      <p id="map-message" role="status" hidden></p>
       <div class="map-frame">
-        <ul class="key" aria-label="Map key">
+        <ul class="key" id="area-key" aria-label="Map key" hidden>
+          <li><span class="pipe-key large"></span>Pipe, more than 300 mm</li>
+          <li><span class="pipe-key small"></span>Pipe, 300 mm or less</li>
+          <li><span class="pipe-key unknown"></span>Pipe, size not known</li>
+          <li id="place-key"><span class="place-key"></span>Water tower, works, pumps or tank</li>
+          <li id="valve-key"><span class="valve-key"></span>Valve</li>
+        </ul>
+        <ul class="key" id="net-key" aria-label="Map key">
           <li><svg viewBox="-8 -8 16 16"><circle class="key-ok" r="5"></circle></svg>Customer, not below the limit</li>
           <li><svg viewBox="-8 -8 16 16"><path class="key-low" d="M0-7 7 0 0 7-7 0z"></path></svg>Customer, below the limit</li>
           <li><svg viewBox="-8 -8 16 16"><circle class="key-none" r="2.5"></circle></svg>Node with no customers</li>
         </ul>
-        <svg id="map" role="img" aria-label="Map of the water network"></svg>
+        <p id="map-note" hidden></p>
+        <div class="stage" id="stage">
+          <div id="basemap"></div>
+          <svg id="map" role="img" aria-label="Map of the water network"></svg>
+          <div id="area-holder" hidden></div>
+          <div class="zoom">
+            <button type="button" id="nearer" aria-label="Zoom in">+</button>
+            <button type="button" id="farther" aria-label="Zoom out">−</button>
+            <button type="button" id="show-all">All</button>
+          </div>
+        </div>
         <div id="scene" class="scene" hidden>
           <p class="scene-count" id="scene-count"></p>
           <h3 id="scene-title"></h3>

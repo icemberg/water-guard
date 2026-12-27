@@ -1,26 +1,17 @@
 // The network map. It draws marks that the server calculated, and compares no pressure.
 
-import { animate, svg } from "./draw.js";
+import { svg } from "./draw.js";
+import { MapView } from "./view.js";
 
-const SCALE = 20;
-const EDGE = 46;
 const TANK = { width: 26, height: 34 };
 
-export class NetworkMap {
-  #svg; #drawing; #links = new Map(); #customers = new Map(); #tanks = new Map();
-  #at = new Map(); #closed; #stopZoom = () => {}; #full; #view;
+export class NetworkMap extends MapView {
+  #links = new Map(); #customers = new Map(); #tanks = new Map(); #at = new Map(); #closed;
 
-  constructor(element, drawing, { onPipe, onPoint, onLeave }) {
-    this.#svg = element;
-    this.#drawing = drawing;
+  constructor(element, drawing, { onPipe, onPoint, onLeave, onView, onUserMove }) {
     const xs = drawing.places.map((p) => p.x);
     const ys = drawing.places.map((p) => p.y);
-    const left = Math.min(...xs);
-    const top = Math.max(...ys);
-    this.place = ([x, y]) => [(x - left) * SCALE + EDGE, (top - y) * SCALE + EDGE];
-    this.#full = [0, 0, (Math.max(...xs) - left) * SCALE + 2 * EDGE,
-      (top - Math.min(...ys)) * SCALE + 2 * EDGE];
-    this.#setView(this.#full);
+    super(element, [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], { onView, onUserMove });
 
     const layers = ["links", "places", "closed"].map((name) => svg("g", { class: name }));
     element.replaceChildren(...layers);
@@ -43,7 +34,8 @@ export class NetworkMap {
     const points = link.points.map(this.place);
     const path = points.map((p) => p.join(",")).join(" ");
     const group = svg("g", { class: `link ${link.kind}`, "data-kind": link.kind, "data-name": link.name },
-      svg("polyline", { class: "hit", points: path }), svg("polyline", { class: "line", points: path }));
+      svg("polyline", { class: "hit", points: path }), svg("polyline", { class: "edge", points: path }),
+      svg("polyline", { class: "line", points: path }));
     if (link.kind === "pump") {
       const [x, y] = middle(points).at;
       group.append(svg("circle", { class: "pump-body", cx: x, cy: y, r: 7 }),
@@ -57,8 +49,10 @@ export class NetworkMap {
   #drawPlace(place) {
     const [x, y] = this.place([place.x, place.y]);
     this.#at.set(place.name, [x, y]);
-    const group = svg("g", { class: `place ${place.kind}`, transform: `translate(${x} ${y})`,
+    const outer = svg("g", { class: `place ${place.kind}`, transform: `translate(${x} ${y})`,
       "data-kind": place.kind, "data-name": place.name });
+    const group = svg("g", { class: "mark" }); // stays small when the engineer goes near
+    outer.append(group);
     if (place.kind === "tank") {
       this.#drawTank(group, place);
     } else if (place.kind === "reservoir") {
@@ -69,11 +63,11 @@ export class NetworkMap {
       group.append(svg("circle", { class: "hit", r: 11 }), svg("circle", { class: "ring", r: 8 }),
         svg("circle", { class: "ok", r: 4 }), svg("path", { class: "low", d: "M0-7 7 0 0 7-7 0z" }),
         svg("text", { y: -12 }, place.name));
-      this.#customers.set(place.name, group);
+      this.#customers.set(place.name, outer);
     } else {
       group.append(svg("circle", { class: "hit", r: 7 }), svg("circle", { class: "dot", r: 1.8 }));
     }
-    return group;
+    return outer;
   }
 
   #drawTank(group, place) {
@@ -89,7 +83,7 @@ export class NetworkMap {
       svg("path", { class: "cross", d: "M-9-9 9 9M9-9-9 9" }),
       svg("text", { y: -23 }, `Tank ${place.name}`),
     );
-    this.#tanks.set(place.name, { group, water, low: place.min_level_m, high: place.max_level_m });
+    this.#tanks.set(place.name, { group: group.parentNode, water, low: place.min_level_m, high: place.max_level_m });
   }
 
   /** Draw the closed valves. They close again each time that this is called. */
@@ -102,8 +96,9 @@ export class NetworkMap {
       const { at: [x, y], angle } = middle(link.points);
       // On network drawings, a filled valve is a closed valve.
       return [svg("g", { class: "valve", transform: `translate(${x} ${y})` },
-        svg("g", { transform: `rotate(${angle})` }, svg("path", { class: "bow", d: "M-10-6v12L10-6v12z" })),
-        svg("text", { x: 14, y: 5 }, name))];
+        svg("g", { class: "mark" },
+          svg("g", { transform: `rotate(${angle})` }, svg("path", { class: "bow", d: "M-10-6v12L10-6v12z" })),
+          svg("text", { x: 14, y: 5 }, name)))];
     }));
   }
 
@@ -137,17 +132,17 @@ export class NetworkMap {
     for (const name of nodes) this.#customers.get(name)?.parentNode.append(this.#customers.get(name)); // on top
     const points = [...nodes, ...tanks].map((name) => this.#at.get(name)).filter(Boolean);
     for (const name of pipes) points.push(...(this.#links.get(name)?.points ?? []));
-    this.#zoom(wide || !points.length ? this.#full : this.#frame(points));
+    this.zoomTo(wide || !points.length ? this.full : this.#frame(points));
   }
 
   #frame(points) {
-    const [, , fullWidth, fullHeight] = this.#full;
+    const [, , fullWidth, fullHeight] = this.full;
     const xs = points.map((p) => p[0]);
     const ys = points.map((p) => p[1]);
     // Keep the shape of the map, and a part of the network around the place.
     const size = Math.max(0.5, (Math.max(...xs) - Math.min(...xs) + 160) / fullWidth,
       (Math.max(...ys) - Math.min(...ys) + 240) / fullHeight);
-    if (size >= 0.95) return this.#full;
+    if (size >= 0.95) return this.full;
     const width = fullWidth * size;
     const height = fullHeight * size;
     const x = (Math.max(...xs) + Math.min(...xs)) / 2 - width / 2;
@@ -155,17 +150,7 @@ export class NetworkMap {
     return [Math.min(Math.max(x, 0), fullWidth - width), Math.min(Math.max(y, 0), fullHeight - height), width, height];
   }
 
-  #zoom(target) {
-    this.#stopZoom();
-    const from = this.#view;
-    if (from.every((v, i) => Math.abs(v - target[i]) < 0.5)) return;
-    this.#stopZoom = animate(900, (t) => this.#setView(from.map((v, i) => v + (target[i] - v) * t)));
-  }
 
-  #setView(view) {
-    this.#view = view;
-    this.#svg.setAttribute("viewBox", view.map((v) => v.toFixed(1)).join(" "));
-  }
 }
 
 /** The point at half of the length, and the direction there. */

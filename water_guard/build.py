@@ -1,9 +1,10 @@
 """The one place that connects the parts. Nothing else creates adapters."""
 
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 
+from water_guard.adapters.areas import load_areas
 from water_guard.adapters.groq_model import GroqModel
 from water_guard.adapters.isolated import IsolatedSolver
 from water_guard.adapters.solvers import (
@@ -16,11 +17,18 @@ from water_guard.adapters.solvers import (
 from water_guard.adapters.store import CachedSolver, FileResultStore
 from water_guard.agent import Agent
 from water_guard.config import Settings
+from water_guard.domain.areas import Area
+from water_guard.domain.geo import Anchor, put_on_map
 from water_guard.domain.models import Drawing, Network
 from water_guard.domain.units import to_metres
 from water_guard.logs import observe_steps
 from water_guard.ports import LanguageModel, Solver
 from water_guard.study import ClosureStudy
+
+# The WNTR documents show Net3 at this position, "for demonstration purposes only".
+_NET3_ANCHORS = (Anchor(place="Lake", longitude=-106.6851, latitude=35.1344),
+                 Anchor(place="219", longitude=-106.5073, latitude=35.0713))
+_NET3_NOTE = "Demonstration only: Net3 is not a real place, and these pipes do not exist here."
 
 
 @dataclass(frozen=True)
@@ -76,6 +84,7 @@ class Product:
     drawing: Drawing
     default_limit_m: float
     model_name: str | None
+    areas: Mapping[str, Area]  # real pipes, only to look at
 
 
 def build_product(settings: Settings) -> Product:
@@ -86,8 +95,8 @@ def build_product(settings: Settings) -> Product:
     return Product(
         new_agent=lambda: Agent(study, network, model, limit_m),
         study=study, solvers=solvers.without_store, network=network,
-        drawing=load_drawing(net3_path()),
-        default_limit_m=limit_m, model_name=model.name if model else None,
+        drawing=put_on_map(load_drawing(net3_path()), *_NET3_ANCHORS, note=_NET3_NOTE),
+        default_limit_m=limit_m, model_name=model.name if model else None, areas=load_areas(),
     )
 
 

@@ -26,6 +26,11 @@ class Settings(BaseModel):
     log_level: str = "INFO"
     max_stored_results: int = Field(default=5000, gt=0)  # about 0.1 MB each
 
+    # Street maps behind the network. The browser of the user loads them from these services.
+    street_maps: bool = True
+    # A browser key: each user can see it. Limit it to your address in the Google console.
+    google_maps_api_key: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]+$")
+
     # The web screen. It has no login, so it listens only on this computer by default.
     web_host: str = "127.0.0.1"
     web_port: int = Field(default=8400, gt=0, lt=65536)
@@ -49,7 +54,7 @@ class Settings(BaseModel):
         prefix = "WATER_GUARD_"
         given = {name: env[prefix + name.upper()] for name in cls.model_fields
                  if prefix + name.upper() in env}
-        for name in ("groq_api_key", "fi_api_key", "fi_secret_key"):
+        for name in ("groq_api_key", "fi_api_key", "fi_secret_key", "google_maps_api_key"):
             key = env.get(name.upper(), "").strip()
             if key and not key.startswith("your-"):  # the example text is not a key
                 given[name] = key
