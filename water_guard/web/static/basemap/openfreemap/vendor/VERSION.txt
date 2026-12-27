@@ -1,0 +1,2 @@
+MapLibre GL JS 6.23.1, from the npm package maplibre-gl. Licence: LICENSE.txt.
+The only change: the comment with the source map address is removed.
