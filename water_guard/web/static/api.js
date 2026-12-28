@@ -25,6 +25,8 @@ export const getAreas = () => request("/api/areas");
 
 export const getArea = (id) => request(`/api/areas/${encodeURIComponent(id)}`);
 
+export const getConnections = (id, pipe) => request(`/api/areas/${encodeURIComponent(id)}/pipes/${pipe}/connections`);
+
 export const getSetup = () => request("/api/setup");
 
 export const ask = (question, conversation) => request("/api/ask", {

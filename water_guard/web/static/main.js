@@ -1,7 +1,7 @@
 // Connects the question, the answer and the drawing. The server makes each verdict and sentence.
 
 import { Basemap, SOURCES } from "./basemap.js";
-import { ask, getArea, getAreas, getEvidence, getSetup, RequestProblem } from "./api.js";
+import { ask, getArea, getAreas, getConnections, getEvidence, getSetup, RequestProblem } from "./api.js";
 import { AreaMap, PLACES } from "./area.js";
 import { LOWEST_ON_CHART, PressureChart } from "./chart.js";
 import { html, metres, svg, wantsMotion } from "./draw.js";
@@ -134,9 +134,10 @@ async function openArea(id) {
     $("area-holder").replaceChildren(canvas);
     document.body.classList.add("in-area");
     $("area-holder").hidden = $("area-key").hidden = $("area").hidden = false;
+    $("closed-key").hidden = $("lost-key").hidden = area.example_pipe === null;
     $("net-key").hidden = true;
     areaMap = new AreaMap(canvas, area, { onPoint: showAreaTip, onLeave: hideTip, onUserMove: hideTip,
-      onView: (camera) => basemap?.move(camera) });
+      onView: (camera) => basemap?.move(camera), onPipe: (pipe) => checkConnections(area, pipe) });
     $("case-name").textContent = area.name;
     $("map-note").textContent = `${area.facts.pipes ? `Real pipes from ${area.source}` : `${area.source}: no water pipes are drawn here`}, ${area.read_on}. The data is not complete.`;
     $("map-note").hidden = false;
@@ -177,6 +178,7 @@ function drawArea(area) {
       html("span", { class: "plate-pipe" }, pipes ? `${length} km` : "0 km"),
       html("span", { class: "plate-word" }, "water pipes"), html("span", { class: "plate-values" }, "No verdict possible")),
     html("p", { class: "meaning" }, area.note),
+    ...(area.example_pipe === null ? [] : [html("section", { id: "check", class: "connection" })]),
     html("h3", {}, "What the data has"),
     ...(area.remark ? [html("p", {}, area.remark)] : []),
     html("ul", {}, ...[
@@ -191,7 +193,38 @@ function drawArea(area) {
     html("p", {}, "The simulation file of the water company: an EPANET model with all pipes, heights, demand, tanks, pumps and valves."),
     html("p", { class: "quiet" }, "Source: ", link, `, licence ${area.licence}, read on ${area.read_on}.`),
     html("div", { class: "row" }, back));
+  if (area.example_pipe !== null) offerCheck(area);
   $("announce").textContent = `${area.name}. Map only, no verdict possible.`;
+}
+
+// The connection check uses only the lines on the map. The server writes each sentence.
+
+function offerCheck(area) {
+  const example = html("button", { type: "button" }, "Show an example");
+  example.addEventListener("click", () => checkConnections(area, area.example_pipe));
+  $("check").replaceChildren(html("h3", {}, "Connection check"),
+    html("p", {}, "Select a pipe on the map. You see which other pipes lose their link if it is closed."),
+    html("div", { class: "row" }, example));
+}
+
+async function checkConnections(area, pipe) {
+  const mine = ++turn;
+  hideTip();
+  $("problem").hidden = true;
+  areaMap.clearMarks(); // an old result must not stand next to a new pipe
+  offerCheck(area);
+  try {
+    const check = await getConnections(area.id, pipe);
+    if (mine !== turn) return;
+    areaMap.mark(check.pipe, check.lost);
+    const clear = html("button", { type: "button" }, "Clear");
+    clear.addEventListener("click", () => { turn += 1; areaMap.clearMarks(); offerCheck(area); });
+    $("check").replaceChildren(html("h3", {}, `Connection check: ${check.title}`), html("p", {}, check.text),
+      html("p", { class: "quiet" }, check.note), html("div", { class: "row" }, clear));
+    $("announce").textContent = `${check.title}. ${check.text} ${check.note}`;
+  } catch (error) {
+    if (mine === turn) showProblem(error, "The connection check has no result.");
+  }
 }
 
 function showAreaTip(item, event) {

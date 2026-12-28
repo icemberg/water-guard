@@ -81,6 +81,15 @@ select { width: 100%; padding: 0.55rem 0.7rem; border: 1px solid var(--pipe); bo
 .pipe-key.large { border-top-width: 5px; }
 .pipe-key.small { border-top-width: 2px; }
 .pipe-key.unknown { border-top-style: dashed; }
+.pipe-key.closed { border-top: 6px solid var(--ink); }
+.pipe-key.lost { border-top: 5px dashed var(--wntr); }
+.can-check .real-pipe .hit { cursor: pointer; }
+.check-marks { pointer-events: none; }
+.check-marks path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.check-marks .edge { stroke: #fff; stroke-width: calc(9px * var(--mark, 1)); }
+.closed-pipe .line { stroke: var(--ink); stroke-width: calc(6px * var(--mark, 1)); }
+.lost-pipe .line { stroke: var(--wntr); stroke-width: calc(5px * var(--mark, 1)); stroke-dasharray: calc(9px * var(--mark, 1)) calc(7px * var(--mark, 1)); }
+.connection { display: grid; gap: 0.5rem; padding: 0.8rem 1rem; border: 1px solid var(--pipe); border-radius: 6px; background: var(--sheet); }
 .place-key { display: inline-block; width: 0.6rem; height: 0.6rem; margin-right: 0.4rem; background: var(--ink); }
 
 /* ---------- the answer */
