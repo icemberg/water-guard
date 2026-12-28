@@ -25,5 +25,10 @@ A KMZ file is a zip file with the original KML inside, without changes. Google E
   from the pipes, and only 111 of 189 tested pipes agree with the valve on them. We do not use them.
 - **Valves and pipes do not always agree:** 69.5% of 3,372 valves have the same size as the pipe below
   them (52.5% would agree by chance). For valves that are not 100 mm, it is 44.3% (11.2% by chance).
+- **Many valves are missing:** with only these valves, a repair of one pipe in the centre would close
+  356 of 413 km. So the connection check of the screen does not use them.
+- **Connections are not exact:** some pipes that touch have a gap of some metres on the map. The
+  connection check reads the map with gaps of 5 m and of 20 m, and it says "cannot tell" if the two
+  results do not agree.
 - **Not in the data:** water demand, heights, tanks, pumps, and if a valve is open or closed. So this is a
   map and not a simulation model, and water-guard gives no verdict for it.

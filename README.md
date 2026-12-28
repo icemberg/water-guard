@@ -258,6 +258,8 @@ Select a real place in the list **Network**. For Bangalore, the data comes from 
 
 There is **no verdict** for these places, by design. Even the good Bangalore data does not say if a valve is open or closed. No source has the water demand, the heights or the tank levels. A simulation would need invented values. A water company can give these values: its EPANET model is what the guard needs.
 
+**Connection check.** In the three Bangalore views with all pipes, select a pipe. The screen marks the other pipes that lose their only way to a large pipe. This uses only the lines on the map: no pressure, and no verdict. Lines that touch in the ground are often some metres apart on the map, so the check reads the map two times, with gaps of 5 m and of 20 m. If the two results do not agree, it says "Cannot tell". In the centre, only 42 of the 196 pipes that cut off others with 5 m gaps still do so with 20 m gaps.
+
 The areas are stored files, so the product does not depend on a map server. `python tools/build_areas.py osm` reads them again.
 
 ### The keys
@@ -332,6 +334,7 @@ data/            the original files of the Bangalore water board
 | `POST /api/ask` with `{"question": "...", "conversation": null}` | Verdict, reasons, text, and a `conversation` key for follow-up questions |
 | `GET /api/evidence?pipe=60&limit_m=14.0614` | Pressures, tank levels, marks and scenes. Repeat `pipe` for more pipes |
 | `GET /api/areas` and `GET /api/areas/{id}` | Real pipes of real places. Never a verdict |
+| `GET /api/areas/{id}/pipes/{pipe}/connections` | Which pipes lose their link on the map. No pressure, never a verdict |
 | `GET /api/setup` | The drawing of the network and the default limit |
 | `GET /health/live` | The process runs |
 | `GET /health/ready` | Both solvers have really run. Without them, no closure can be SAFE |
