@@ -4,7 +4,7 @@ import os
 import time
 from collections.abc import Collection
 
-from water_guard.domain.models import Network, SolverResult, TankSeries
+from water_guard.domain.models import LinkSeries, Network, SolverResult, TankSeries
 from water_guard.errors import UnknownPipeError
 
 NETWORK = Network(
@@ -21,6 +21,7 @@ def make_result(**changes: object) -> SolverResult:
         "times_s": (0, 3600),
         "pressure_m": {"A": (30.0, 20.0), "B": (25.0, 26.0)},
         "tanks": {"T": TankSeries(min_level_m=1.0, level_m=(5.0, 4.0), outflow_m3h=(10.0, 9.0))},
+        "links": {"2": LinkSeries(flow_m3h=(10.0, -9.0), speed_m_s=(0.5, 0.45))},
     }
     return SolverResult.model_validate(values | changes)
 

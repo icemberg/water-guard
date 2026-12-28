@@ -33,7 +33,8 @@ AREA = Area(
 )
 STATIC = Path(__file__).parents[2] / "water_guard/web/static"
 DRAWING = Drawing(
-    network="Tiny", links=(Link(name="1", kind="pipe", points=((0, 0), (1, 1))),),
+    network="Tiny",
+    links=(Link(name="1", kind="pipe", start="A", end="B", points=((0, 0), (1, 1))),),
     places=(Place(name="A", kind="customer", x=0, y=0), Place(name="B", kind="customer", x=1, y=1)),
 )
 

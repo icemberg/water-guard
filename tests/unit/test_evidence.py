@@ -7,7 +7,7 @@ from hypothesis import strategies as st
 from tests.fakes import make_result
 from water_guard.domain.checker import assess, steps_below, steps_of_impossible_supply
 from water_guard.domain.evidence import Evidence, build_evidence
-from water_guard.domain.models import Assessment, SolverResult, TankSeries, Verdict
+from water_guard.domain.models import Assessment, LinkSeries, SolverResult, TankSeries, Verdict
 
 LIMIT_M = 14.0614
 EMPTY = TankSeries(min_level_m=1.0, level_m=(5.0, 1.0), outflow_m3h=(10.0, 456.0))
@@ -54,6 +54,15 @@ def test_without_results_there_is_no_picture_and_no_good_word() -> None:
     evidence = evidence_for()
     assert evidence.verdict is Verdict.CANNOT_TELL
     assert evidence.solvers == () and evidence.scenes[-1].title == "CANNOT TELL"
+
+
+def test_the_water_keeps_its_direction_and_a_tiny_flow_is_no_flow() -> None:
+    pipe = LinkSeries(flow_m3h=(120.04, -0.04), speed_m_s=(0.4567, 0.0002))
+    pump = LinkSeries(flow_m3h=(-0.01, 50.0), speed_m_s=None)
+    links = evidence_for(make_result(links={"1": pipe, "P": pump})).solvers[0].links
+    assert (links["1"].flow_m3h, links["1"].speed_m_s) == ((120.0, 0.0), (0.457, 0.0))
+    assert (links["P"].flow_m3h, links["P"].speed_m_s) == ((0.0, 50.0), None)
+    assert "-0.0" not in links["P"].model_dump_json()  # "minus zero" has no direction
 
 
 pressures = st.tuples(*[st.floats(-400, 120, allow_nan=False)] * 2)

@@ -1,11 +1,18 @@
 """Contract tests: both real solvers obey the same rules on Net3."""
 
+import math
 import shutil
 from pathlib import Path
 
 import pytest
 
-from water_guard.adapters.solvers import EpanetSolver, WntrSolver, load_network, net3_path
+from water_guard.adapters.solvers import (
+    EpanetSolver,
+    WntrSolver,
+    load_drawing,
+    load_network,
+    net3_path,
+)
 from water_guard.domain.models import Network
 from water_guard.errors import NetworkFileError, SolverError, UnknownPipeError
 
@@ -60,6 +67,39 @@ def test_flow_in_a_closed_pipe_is_an_error(net3: Network, monkeypatch: pytest.Mo
     monkeypatch.setattr("water_guard.adapters.solvers._close_for_full_period", lambda *_: None)
     with pytest.raises(SolverError, match="did not stay closed"):
         EpanetSolver().run(net3, ["60"])
+
+
+@pytest.mark.parametrize("closed", [[], ["60"], ["173"]], ids=["open", "60", "173"])
+@pytest.mark.parametrize("solver", SOLVERS)
+def test_the_water_on_the_screen_obeys_physics(
+    net3: Network, solver: EpanetSolver | WntrSolver, closed: list[str]
+) -> None:
+    """No water appears or disappears, and speed is flow divided by the area of the pipe."""
+    result, drawing = solver.run(net3, closed), load_drawing(net3_path())
+    assert set(result.links) == {link.name for link in drawing.links}
+    into = {place.name: [0.0] * len(result.times_s) for place in drawing.places}
+    for link in drawing.links:
+        series = result.links[link.name]
+        for step, flow in enumerate(series.flow_m3h):
+            into[link.start][step] -= flow
+            into[link.end][step] += flow
+        if link.kind == "pump":
+            assert series.speed_m_s is None and min(series.flow_m3h) > -0.05  # one direction only
+            continue
+        assert link.diameter_mm is not None and series.speed_m_s is not None
+        area_m2 = math.pi * (link.diameter_mm / 1000) ** 2 / 4
+        assert series.speed_m_s == pytest.approx(
+            [abs(flow) / 3600 / area_m2 for flow in series.flow_m3h], rel=0.005, abs=1e-4)
+    for place in drawing.places:
+        if place.kind == "junction":  # no customers: all the water goes on
+            assert into[place.name] == pytest.approx([0.0] * len(result.times_s), abs=0.01)
+        elif place.kind == "customer":
+            assert min(into[place.name]) > -0.01
+        elif place.kind == "tank":
+            outflow = result.tanks[place.name].outflow_m3h
+            assert into[place.name] == pytest.approx([-v for v in outflow], abs=0.01)
+    for name in closed:
+        assert max(map(abs, result.links[name].flow_m3h)) < 0.05
 
 
 def test_unknown_pipe_gives_a_helpful_error(net3: Network) -> None:

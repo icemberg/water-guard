@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict
 
 from water_guard.domain.answer import MEANING, explain, name_pipes, solver_label
 from water_guard.domain.checker import steps_below, steps_of_impossible_supply
-from water_guard.domain.models import Assessment, SolverResult, Verdict
+from water_guard.domain.models import Assessment, LinkSeries, SolverResult, Verdict
 from water_guard.domain.units import show_limit
 
 _SECONDS_PER_HOUR = 3600
@@ -33,11 +33,19 @@ class TankEvidence(_Data):
     impossible_steps: tuple[int, ...]
 
 
+class LinkEvidence(_Data):
+    """The water in one link. A flow of 0.0 m³/h after rounding is shown as no flow at all."""
+
+    flow_m3h: tuple[float, ...]  # positive: from the start of the link to its end
+    speed_m_s: tuple[float, ...] | None
+
+
 class SolverEvidence(_Data):
     name: str
     label: str
     nodes: dict[str, NodeEvidence]
     tanks: dict[str, TankEvidence]
+    links: dict[str, LinkEvidence]
     lowest_by_step_m: tuple[float, ...]
     low_nodes_by_step: tuple[int, ...]
 
@@ -101,9 +109,18 @@ def _solver_evidence(result: SolverResult, limit_m: float) -> SolverEvidence:
                                impossible_steps=steps_of_impossible_supply(tank))
             for name, tank in result.tanks.items()
         },
+        links={name: _link_evidence(link) for name, link in result.links.items()},
         lowest_by_step_m=_rounded([min(v) for v in zip(*result.pressure_m.values(), strict=True)]),
         low_nodes_by_step=tuple(low_nodes),
     )
+
+
+def _link_evidence(link: LinkSeries) -> LinkEvidence:
+    flow = tuple(round(v, 1) + 0.0 for v in link.flow_m3h)  # + 0.0 changes -0.0 to 0.0
+    if link.speed_m_s is None:
+        return LinkEvidence(flow_m3h=flow, speed_m_s=None)
+    speed = tuple(round(v, 3) if f else 0.0 for v, f in zip(link.speed_m_s, flow, strict=True))
+    return LinkEvidence(flow_m3h=flow, speed_m_s=speed)
 
 
 def _scenes(assessment: Assessment, results: Sequence[SolverResult]) -> tuple[Scene, ...]:

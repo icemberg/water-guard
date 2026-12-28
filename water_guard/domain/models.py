@@ -32,9 +32,15 @@ class Place(_Frozen):
 
 
 class Link(_Frozen):
+    """One link on the drawing. Water that goes from `start` to `end` has a positive flow."""
+
     name: str
     kind: Literal["pipe", "pump", "valve"]
+    start: str
+    end: str
     points: tuple[tuple[FiniteFloat, FiniteFloat], ...]
+    diameter_mm: FiniteFloat | None = None  # only a pipe has a diameter and a length
+    length_m: FiniteFloat | None = None
 
 
 class MapPosition(_Frozen):
@@ -61,6 +67,13 @@ class TankSeries(_Frozen):
     outflow_m3h: tuple[FiniteFloat, ...]
 
 
+class LinkSeries(_Frozen):
+    """The water in one link. The sign of the flow gives the direction. The speed has no sign."""
+
+    flow_m3h: tuple[FiniteFloat, ...]
+    speed_m_s: tuple[FiniteFloat, ...] | None  # None: a pump or a valve is not a tube
+
+
 class SolverResult(_Frozen):
     """The full output of one solver for one set of closed pipes.
 
@@ -75,6 +88,7 @@ class SolverResult(_Frozen):
     times_s: tuple[int, ...]
     pressure_m: dict[str, tuple[FiniteFloat, ...]]
     tanks: dict[str, TankSeries]
+    links: dict[str, LinkSeries]  # only to show the water. No verdict uses it.
 
     @model_validator(mode="after")
     def _is_complete(self) -> Self:
@@ -84,6 +98,8 @@ class SolverResult(_Frozen):
         series = [*self.pressure_m.values()]
         for tank in self.tanks.values():
             series += [tank.level_m, tank.outflow_m3h]
+        for link in self.links.values():
+            series += [link.flow_m3h, *([link.speed_m_s] if link.speed_m_s is not None else [])]
         if any(len(values) != steps for values in series):
             raise ValueError("each series must have one value for each time step")
         return self

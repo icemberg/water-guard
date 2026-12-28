@@ -13,7 +13,7 @@ from water_guard.logs import logger
 from water_guard.ports import ResultStore, Solver
 
 # Increase this number when the fields of SolverResult change.
-_FORMAT_VERSION = 1
+_FORMAT_VERSION = 2
 
 
 class FileResultStore:

@@ -10,7 +10,15 @@ from typing import Any
 import wntr
 from pydantic import ValidationError
 
-from water_guard.domain.models import Drawing, Link, Network, Place, SolverResult, TankSeries
+from water_guard.domain.models import (
+    Drawing,
+    Link,
+    LinkSeries,
+    Network,
+    Place,
+    SolverResult,
+    TankSeries,
+)
 from water_guard.errors import NetworkFileError, SolverError, UnknownPipeError
 
 # Increase this number when a change in this file can change a result.
@@ -41,7 +49,7 @@ def load_network(path: Path) -> Network:
 
 
 def load_drawing(path: Path) -> Drawing:
-    """Positions and names for the screen. No demand, height or diameter leaves this function."""
+    """What the screen draws. No demand and no height leaves this function."""
     network = load_network(path)
     model = wntr.network.WaterNetworkModel(str(path))
     customers = set(network.customer_nodes)
@@ -53,11 +61,17 @@ def load_drawing(path: Path) -> Drawing:
         return Place(name=name, x=node.coordinates[0], y=node.coordinates[1],
                      kind="customer" if name in customers else kind, **levels)
 
+    def size(link: Any) -> dict[str, float]:
+        if link.link_type != "Pipe":
+            return {}
+        return {"diameter_mm": round(link.diameter * 1000), "length_m": round(link.length, 1)}
+
     return Drawing(
         network=network.name,
         places=tuple(place(name, node) for name, node in model.nodes()),
         links=tuple(
             Link(name=name, kind=link.link_type.lower(),
+                 start=link.start_node_name, end=link.end_node_name, **size(link),
                  points=(link.start_node.coordinates, *link.vertices, link.end_node.coordinates))
             for name, link in model.links()
         ),
@@ -104,6 +118,7 @@ class _WntrBasedSolver:
         self, network: Network, model: Any, closed: tuple[str, ...], raw: Any
     ) -> SolverResult:
         pressure, demand = raw.node["pressure"], raw.node["demand"]
+        flow_m3h, speed = raw.link["flowrate"] * _SECONDS_PER_HOUR, raw.link["velocity"]
         times = tuple(int(t) for t in pressure.index)
         if raw.error_code is not None or not times or times[-1] < model.options.time.duration:
             raise SolverError(f"{self.name} did not complete the full period.")
@@ -127,6 +142,14 @@ class _WntrBasedSolver:
                         outflow_m3h=tuple((-demand[name] * _SECONDS_PER_HOUR).tolist()),
                     )
                     for name, tank in model.tanks()
+                },
+                links={
+                    name: LinkSeries(
+                        flow_m3h=tuple(flow_m3h[name].tolist()),
+                        speed_m_s=tuple(speed[name].abs().tolist())
+                        if link.link_type == "Pipe" else None,
+                    )
+                    for name, link in model.links()
                 },
             )
         except (ValidationError, KeyError) as error:

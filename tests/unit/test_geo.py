@@ -16,7 +16,8 @@ def drawing(*points: tuple[float, float]) -> Drawing:
     places = tuple(Place(name=n, kind="customer", x=x, y=y)
                    for n, (x, y) in zip("ABC", points, strict=True))
     return Drawing(network="Tiny", places=places,
-                   links=(Link(name="1", kind="pipe", points=(points[0], points[2])),))
+                   links=(Link(name="1", kind="pipe", start="A", end="C",
+                               points=(points[0], points[2])),))
 
 
 def test_web_mercator_has_the_known_values() -> None:
