@@ -11,6 +11,7 @@ const toDegrees = (radians) => radians * 180 / Math.PI;
 export class MapView {
   #svg; #origin; #unitsPerMetre; #view; #onView; #stopZoom = () => {}; #end = new AbortController();
   full;
+  mark = 1; // the size of the marks, for example of a valve
 
   /** `box`: west, south, east, north of the drawing. */
   constructor(element, [west, south, east, north], { onView, onUserMove }) {
@@ -46,7 +47,8 @@ export class MapView {
     this.#view = view;
     this.#svg.setAttribute("viewBox", view.map((v) => v.toFixed(2)).join(" "));
     // Marks grow with the first steps of the zoom, and then they keep their size.
-    this.#svg.style.setProperty("--mark", Math.min(1, (view[2] / this.full[2]) * 2).toFixed(3));
+    this.mark = Math.min(1, (view[2] / this.full[2]) * 2);
+    this.#svg.style.setProperty("--mark", this.mark.toFixed(3));
     if (this.#svg.clientWidth) this.#onView(this.#cameraFor(view)); // a hidden drawing has no camera
   }
 

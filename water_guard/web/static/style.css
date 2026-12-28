@@ -57,7 +57,7 @@ textarea { width: 100%; padding: 0.7rem 0.8rem; border: 1px solid var(--pipe); b
 select { width: 100%; padding: 0.55rem 0.7rem; border: 1px solid var(--pipe); border-radius: 6px; background: #fff; color: inherit; font: inherit; }
 
 /* ---------- a real area: everything about a simulation is away */
-.in-area :is(#ask, #examples, #answer, #earlier, #working, #solvers, #compare-box, .transport, figure, #numbers, #explain, #scene, #map) { display: none !important; }
+.in-area :is(#ask, #examples, #answer, #earlier, #working, #solvers, #compare-box, #water-box, #water-note, .transport, figure, #numbers, #explain, #scene, #map) { display: none !important; }
 .in-area .stage { height: clamp(24rem, calc(100vh - 12rem), 60rem); }
 .area { display: grid; gap: 0.75rem; }
 .area ul { display: grid; gap: 0.4rem; padding-left: 1.1rem; }
@@ -159,15 +159,28 @@ button.plate[aria-pressed="true"] { outline: 3px solid var(--ink); outline-offse
 
 .hit { fill: transparent; stroke: none; }
 .link .hit { fill: none; stroke: transparent; stroke-width: calc(13px * var(--mark, 1)); pointer-events: stroke; }
-.link .line { fill: none; stroke: var(--pipe); stroke-width: calc(1.8px * var(--mark, 1)); stroke-linejoin: round; pointer-events: none; }
-.link .edge { display: none; fill: none; stroke: #fff; stroke-width: calc(6px * var(--mark, 1)); stroke-linejoin: round; pointer-events: none; }
+/* --wide comes from the diameter. The streaks move in water.js, with the speed of the solver. */
+.link { --wide: 1.8; --bed: #a9ccd9; --streak: #135a75; }
+.link.is-impossible { --bed: #f1bdb9; --streak: var(--low); }
+.link .line, .link .edge, .link .stream { fill: none; stroke-linejoin: round; pointer-events: none; }
+.link .line { stroke: #b3c0c4; stroke-width: calc(var(--wide) * 1px * var(--mark, 1)); }
+.link.flows .line { stroke: var(--bed); }
+.link .stream { display: none; stroke: var(--streak); stroke-width: calc(var(--wide) * 1px * var(--mark, 1)); stroke-dasharray: calc(10px * var(--mark, 1)) calc(14px * var(--mark, 1)); }
+.link.flows .stream { display: inline; }
+.way { display: none; fill: var(--streak); stroke: var(--sheet); stroke-width: 1.2; paint-order: stroke; pointer-events: none; }
+.link.flows .way { display: inline; }
+.back .way path { transform: scaleX(-1); }
+.link .edge { display: none; stroke: #fff; stroke-width: calc((var(--wide) + 4) * 1px * var(--mark, 1)); }
 .in-street .link .edge { display: inline; }
-.in-street .link .line { stroke: #35596a; stroke-width: calc(2.6px * var(--mark, 1)); }
+.in-street .link:not(.flows, .closed) .line { stroke: #7f8f95; }
 .link.pipe { cursor: pointer; }
-.link.pipe:hover .line { stroke: var(--epanet); stroke-width: calc(4px * var(--mark, 1)); }
+.link.pipe:hover .line { stroke: #6fb4e6; stroke-width: calc((var(--wide) + 3) * 1px * var(--mark, 1)); }
 .link.closed .line { stroke: var(--ink); stroke-width: calc(3px * var(--mark, 1)); stroke-dasharray: 5 5; }
 .pump-body { fill: var(--sheet); stroke: var(--ink-soft); stroke-width: 1.5; }
-.pump-arrow { fill: var(--ink-soft); }
+.pump.flows .pump-body { stroke: var(--streak); }
+.water-key { display: inline-block; width: 1.9rem; height: 5px; margin-right: 0.4rem; background: repeating-linear-gradient(90deg, #135a75 0 10px, #a9ccd9 10px 20px); vertical-align: 0.15em; }
+.water-key.still { height: 3px; background: #b3c0c4; }
+.key-empty { fill: none; stroke: var(--low); stroke-width: 1.8; }
 .bow { fill: var(--ink); stroke: var(--ink); stroke-width: 2.2; stroke-linejoin: round; animation: shut 1.3s ease-in both; }
 .valve text { font: 700 14px var(--plate); }
 .valve { pointer-events: none; }
@@ -223,6 +236,8 @@ button.plate[aria-pressed="true"] { outline: 3px solid var(--ink); outline-offse
 .transport input { flex: 1; min-width: 4rem; accent-color: var(--ink); }
 #hour-text { flex: none; width: 8.5rem; }
 #low-count { flex: none; width: 14.5rem; }
+.pace { flex: none; display: flex; gap: 0.4rem; align-items: center; }
+.pace select { width: auto; padding: 0.3rem 0.4rem; }
 .has-low { color: #a3211b; font-weight: 600; }
 
 figure { padding: 0.75rem 0.9rem 0.3rem; border: 1px solid var(--line); border-radius: 8px; background: var(--sheet); }

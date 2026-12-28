@@ -2,11 +2,15 @@
 
 import { svg } from "./draw.js";
 import { MapView } from "./view.js";
+import { Water } from "./water.js";
 
 const TANK = { width: 26, height: 34 };
+const MM_PER_UNIT = 130; // the width of a pipe on the map shows its diameter
+const SHORTEST_WITH_ARROW = 30;
 
 export class NetworkMap extends MapView {
   #links = new Map(); #customers = new Map(); #tanks = new Map(); #at = new Map(); #closed;
+  water;
 
   constructor(element, drawing, { onPipe, onPoint, onLeave, onView, onUserMove }) {
     const xs = drawing.places.map((p) => p.x);
@@ -16,6 +20,7 @@ export class NetworkMap extends MapView {
     const layers = ["links", "places", "closed"].map((name) => svg("g", { class: name }));
     element.replaceChildren(...layers);
     this.#closed = layers[2];
+    this.water = new Water(element, this.#unitsPerRealMetre(drawing.links), () => this.mark);
     for (const link of drawing.links) layers[0].append(this.#drawLink(link, onPipe));
     // Tanks and names are last, so that no node covers them.
     const order = { junction: 0, customer: 1, reservoir: 2, tank: 3 };
@@ -36,14 +41,30 @@ export class NetworkMap extends MapView {
     const group = svg("g", { class: `link ${link.kind}`, "data-kind": link.kind, "data-name": link.name },
       svg("polyline", { class: "hit", points: path }), svg("polyline", { class: "edge", points: path }),
       svg("polyline", { class: "line", points: path }));
+    const { at: [x, y], angle } = middle(points);
+    const arrow = (d) => svg("g", { class: "way", transform: `translate(${x} ${y}) rotate(${angle})` },
+      svg("g", { class: "mark" }, svg("path", { d })));
     if (link.kind === "pump") {
-      const [x, y] = middle(points).at;
-      group.append(svg("circle", { class: "pump-body", cx: x, cy: y, r: 7 }),
-        svg("path", { class: "pump-arrow", d: `M${x - 3} ${y - 4}l7 4-7 4z` }));
+      group.append(svg("circle", { class: "pump-body", cx: x, cy: y, r: 7 }), arrow("M-3-4l7 4-7 4z"));
+    } else {
+      const stream = svg("polyline", { class: "stream", points: path });
+      group.append(stream);
+      this.water.add(link.name, stream);
+      if (lengthOf(points) >= SHORTEST_WITH_ARROW) group.append(arrow("M-4-5 5 0-4 5-2 0z"));
+    }
+    if (link.diameter_mm) {
+      group.style.setProperty("--wide", Math.min(7, Math.max(1.6, link.diameter_mm / MM_PER_UNIT)).toFixed(2));
     }
     if (link.kind === "pipe") group.addEventListener("click", () => onPipe(link.name));
-    this.#links.set(link.name, { group, points });
+    this.#links.set(link.name, { group, points, ends: [link.start, link.end] });
     return group;
+  }
+
+  /** Some pipes are not drawn to scale. The middle value is the scale of the map. */
+  #unitsPerRealMetre(links) {
+    const scales = links.filter((l) => l.length_m > 0)
+      .map((l) => lengthOf(l.points.map(this.place)) / l.length_m).sort((a, b) => a - b);
+    return scales[Math.floor(scales.length / 2)] ?? 0;
   }
 
   #drawPlace(place) {
@@ -104,6 +125,10 @@ export class NetworkMap extends MapView {
 
   /** Before there is a result, no node may look good. */
   showNothing() {
+    for (const [name, { group }] of this.#links) {
+      group.classList.remove("flows", "back", "is-impossible");
+      this.water.setSpeed(name, 0);
+    }
     for (const group of this.#customers.values()) group.classList.remove("is-ok", "is-low", "focus");
     for (const { group, water } of this.#tanks.values()) {
       group.classList.remove("is-impossible", "focus");
@@ -112,6 +137,14 @@ export class NetworkMap extends MapView {
   }
 
   show(solver, step) {
+    for (const [name, { group, ends }] of this.#links) {
+      const flow = solver.links[name]?.flow_m3h[step] ?? 0;
+      group.classList.toggle("flows", flow !== 0);
+      group.classList.toggle("back", flow < 0);
+      // Water out of an empty tank is only a number of the solver. It must not look like water.
+      group.classList.toggle("is-impossible", ends.some((end) => solver.impossibleAt.get(end)?.has(step)));
+      this.water.setSpeed(name, Math.sign(flow) * (solver.links[name]?.speed_m_s?.[step] ?? 0));
+    }
     for (const [name, group] of this.#customers) {
       const isLow = solver.lowAt.get(name).has(step);
       group.classList.toggle("is-low", isLow);
@@ -149,9 +182,10 @@ export class NetworkMap extends MapView {
     const y = (Math.max(...ys) + Math.min(...ys)) / 2 - height / 2;
     return [Math.min(Math.max(x, 0), fullWidth - width), Math.min(Math.max(y, 0), fullHeight - height), width, height];
   }
-
-
 }
+
+const lengthOf = (points) => points.slice(1)
+  .reduce((sum, [x, y], i) => sum + Math.hypot(x - points[i][0], y - points[i][1]), 0);
 
 /** The point at half of the length, and the direction there. */
 function middle(points) {

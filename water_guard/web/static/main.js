@@ -35,7 +35,8 @@ const chart = new PressureChart($("chart"), {
     ...chartLines().map((l) => [metres(l.values[step]), l.label])], event),
   onLeave: hideTip,
 });
-const clock = new Clock({ onStep: drawStep, onState: () => { $("play").textContent = clock.isPlaying ? "Pause" : "Play"; } });
+const clock = new Clock({ onStep: drawStep, waitMs: timeForStep,
+  onState: () => { $("play").textContent = clock.isPlaying ? "Pause" : "Play"; } });
 const story = new Story({ onScene: showScene, onEnd: endStory });
 
 // ---------- start
@@ -46,9 +47,11 @@ async function start() {
     map = new NetworkMap($("map"), setup.drawing, {
       onPipe: (pipe) => writeQuestion(`Can we close pipe ${pipe} for repair?`),
       onPoint: showMapTip, onLeave: hideTip,
-      onView: (camera) => areaMap ?? basemap?.move(camera),
+      onView: (camera) => { if (!areaMap) basemap?.move(camera); drawWaterNote(); },
       onUserMove: () => { story.pause(); showSceneState(); hideTip(); },
     });
+    $("move-water").checked = wantsMotion();
+    map.water.turn($("move-water").checked);
     if (setup.street_maps.length) offerStreetMaps(setup.street_maps, setup.drawing.position.note);
     $("question").maxLength = setup.max_question_length;
     const pipes = setup.drawing.links.filter((l) => l.kind === "pipe").length;
@@ -416,7 +419,7 @@ function clearEvidence() {
   for (const id of ["explain", "numbers", "compare-box"]) $(id).hidden = true;
   $("solvers").replaceChildren($("solvers").firstElementChild);
   $("case-name").textContent = "No result yet";
-  $("hour-text").textContent = $("low-count").textContent = "";
+  $("hour-text").textContent = $("low-count").textContent = $("water-note").textContent = "";
   $("chart-key").textContent = $("chart-note").textContent = "";
   $("play").disabled = $("hour").disabled = true;
 }
@@ -448,6 +451,7 @@ function showEvidence(evidence) {
 function useSolver(name) {
   solverName = name;
   for (const input of $("solvers").querySelectorAll("input")) input.checked = input.value === name;
+  drawWaterNote();
   drawStep(clock.step);
 }
 
@@ -463,6 +467,26 @@ function drawStep(step) {
   const low = solver.low_nodes_by_step[step];
   $("low-count").textContent = `${low} of ${Object.keys(solver.nodes).length} nodes below the limit`;
   $("low-count").classList.toggle("has-low", low > 0);
+}
+
+// ---------- the water in the pipes
+
+$("move-water").addEventListener("change", () => {
+  map?.water.turn($("move-water").checked);
+  drawWaterNote();
+});
+
+function timeForStep(step) {
+  if ($("pace").value === "fast") return 1000 / 9;
+  const hours = current.hours[step + 1] - current.hours[step] || 1;
+  return hours * 3600 * 1000 / map.water.timesFaster;
+}
+
+function drawWaterNote() {
+  if (!current || !map) return;
+  const speed = $("move-water").checked ? `, ${Math.round(map.water.timesFaster)} times faster than in reality` : "";
+  $("water-note").textContent = `Direction and speed of the water come from ${activeSolver().label} for this hour${speed}. `
+    + "The solver assumes that each customer takes the full demand, also where the pressure is too low.";
 }
 
 function chartLines() {
@@ -555,10 +579,10 @@ $("scene-play").addEventListener("click", () => { story.toggle(); showSceneState
 
 // ---------- the small box next to the pointer
 
-const KIND = { junction: "No customers here, so the limit does not apply.", reservoir: "Water source", pump: "Pump", valve: "Valve" };
+const KIND = { junction: "No customers here, so the limit does not apply.", reservoir: "Water source", valve: "Valve" };
 
 function showMapTip(kind, name, event) {
-  if (kind === "pipe") return showTip([`Pipe ${name}`, current?.pipes.includes(name) ? "Closed in this study" : "Click to ask about this pipe"], event);
+  if (kind === "pipe" || kind === "pump") return showTip(describeLink(kind, name), event);
   if (kind === "customer" && current) {
     return showTip([`Customer node ${name}, hour ${current.hours[clock.step]}`, ...current.solvers.map((s) =>
       [metres(s.nodes[name].pressure_m[clock.step]), `${s.label}${s.lowAt.get(name).has(clock.step) ? ", below the limit" : ""}`])], event);
@@ -571,6 +595,27 @@ function showMapTip(kind, name, event) {
       ...(activeSolver().impossibleAt.get(name).has(clock.step) ? ["Empty, but it supplies water. This is impossible."] : [])], event);
   }
   return showTip([`${kind === "customer" ? "Customer node" : kind[0].toUpperCase() + kind.slice(1)} ${name}`, ...(KIND[kind] ? [KIND[kind]] : [])], event);
+}
+
+function describeLink(kind, name) {
+  const { start, end, diameter_mm: diameter, length_m: length } = setup.drawing.links.find((l) => l.kind === kind && l.name === name);
+  const lines = [`${kind === "pipe" ? "Pipe" : "Pump"} ${name}${current ? `, hour ${current.hours[clock.step]}` : ""}`];
+  const isClosed = kind === "pipe" && current?.pipes.includes(name);
+  if (isClosed) lines.push("Closed in this study");
+  const water = current && activeSolver().links[name];
+  if (water && !isClosed) {
+    const flow = water.flow_m3h[clock.step];
+    if (flow) {
+      const [from, to] = flow > 0 ? [start, end] : [end, start];
+      if (water.speed_m_s) lines.push([`${water.speed_m_s[clock.step].toFixed(2)} m/s`, "speed"]);
+      lines.push([`${Math.abs(flow).toFixed(0)} m³/h`, `from ${from} to ${to}`]);
+    } else {
+      lines.push("No flow in this hour");
+    }
+  }
+  if (diameter) lines.push(`${diameter} mm wide, ${length < 1000 ? `${Math.round(length)} m` : `${(length / 1000).toFixed(1)} km`} long`);
+  if (kind === "pipe" && !isClosed) lines.push("Click to ask about this pipe");
+  return lines;
 }
 
 function showTip([title, ...lines], event) {

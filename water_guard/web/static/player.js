@@ -2,16 +2,17 @@
 
 import { animate, wantsMotion } from "./draw.js";
 
-const HOURS_PER_SECOND = 9;
 const SWEEP_MS = 1400;
 
 /** Moves through the hours. `onStep` draws one hour. */
 export class Clock {
-  #timer = 0; #stopSweep = () => {}; #onStep; #onState;
+  #timer = 0; #stopSweep = () => {}; #onStep; #onState; #wait;
   step = 0;
   last = 0;
 
-  constructor({ onStep, onState }) {
+  /** `waitMs`: the time on the screen until the next step. */
+  constructor({ onStep, onState, waitMs }) {
+    this.#wait = waitMs;
     this.#onStep = onStep;
     this.#onState = onState;
   }
@@ -26,15 +27,17 @@ export class Clock {
   play() {
     this.stop();
     if (this.step >= this.last) this.set(0);
-    this.#timer = setInterval(() => {
-      if (this.step >= this.last) this.stop();
-      else this.set(this.step + 1);
-    }, 1000 / HOURS_PER_SECOND);
+    const next = () => {
+      if (this.step >= this.last) return this.stop();
+      this.set(this.step + 1);
+      this.#timer = setTimeout(next, this.#wait(this.step));
+    };
+    this.#timer = setTimeout(next, this.#wait(this.step));
     this.#onState();
   }
 
   stop() {
-    clearInterval(this.#timer);
+    clearTimeout(this.#timer);
     this.#timer = 0;
     this.#stopSweep();
     this.#onState();
