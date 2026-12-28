@@ -38,12 +38,13 @@ DRAWING = Drawing(
 )
 
 
-def make_client(solver: Any = None, drawing: Drawing = DRAWING, **settings: Any) -> TestClient:
+def make_client(solver: Any = None, drawing: Drawing = DRAWING,
+                areas: dict[str, Area] | None = None, **settings: Any) -> TestClient:
     solvers = (solver or TwoPipeSolver("one"), TwoPipeSolver("two"))
     study = ClosureStudy(solvers, 0.1)
     product = Product(new_agent=lambda: Agent(study, NETWORK, None, LIMIT), study=study,
                       solvers=solvers, network=NETWORK, drawing=drawing, default_limit_m=LIMIT,
-                      model_name=None, areas={"testville": AREA})
+                      model_name=None, areas=areas or {"testville": AREA})
     app = create_app(product, Settings(web_allowed_hosts=("testserver",), **settings))
     return TestClient(app, raise_server_exceptions=False)
 
@@ -266,3 +267,16 @@ def test_a_real_area_has_pipes_and_never_a_verdict(client: TestClient) -> None:
     assert "no verdict" in area.json()["note"]
     assert "SAFE" not in area.text
     assert client.get("/api/areas/nothing").status_code == 404
+
+
+def test_the_connection_check_is_only_for_areas_with_all_pipes() -> None:
+    street = RealPipe(points=((77.52, 12.92), (77.53, 12.93)), up_to_mm=300)
+    end = RealPipe(points=((77.53, 12.93), (77.54, 12.93)), up_to_mm=300)
+    main = RealPipe(points=((77.51, 12.91), (77.52, 12.92)), over_mm=300)
+    full = AREA.model_copy(update={"id": "full", "pipes": (main, street, end), "example_pipe": 1})
+    with make_client(areas={"testville": AREA, "full": full}) as client:
+        check = client.get("/api/areas/full/pipes/1/connections")
+        assert (check.json()["result"], check.json()["lost"]) == ("others lose their link", [2])
+        assert "safe" not in check.text.lower()
+        for wrong in ("full/pipes/3", "full/pipes/-1", "testville/pipes/0", "nothing/pipes/0"):
+            assert client.get(f"/api/areas/{wrong}/connections").status_code == 404

@@ -74,6 +74,9 @@ class Area(_Data):
     north: float
     pipes: tuple[RealPipe, ...]
     places: tuple[RealPlace, ...] = ()
+    # Only an area with all its pipes has this: the connection check is possible there, and this
+    # pipe is its example. With only some of the pipes, the check would give false gaps.
+    example_pipe: int | None = Field(default=None, ge=0)
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -128,6 +131,7 @@ class DrawnArea(_Data):
     read_on: date
     facts: AreaFacts
     note: str = NO_VERDICT
+    example_pipe: int | None  # None: no connection check here
     box: tuple[float, float, float, float]  # west, south, east, north in Web Mercator metres
     pipes: tuple[DrawnPipe, ...]
     places: tuple[DrawnPlace, ...]
@@ -140,7 +144,7 @@ def draw(area: Area) -> DrawnArea:
 
     return DrawnArea(
         **area.model_dump(include={"id", "name", "country", "source", "source_url", "licence",
-                                   "remark", "read_on"}),
+                                   "remark", "read_on", "example_pipe"}),
         facts=area.facts, box=(*flat((area.west, area.south)), *flat((area.east, area.north))),
         pipes=tuple(DrawnPipe(points=tuple(flat(p) for p in pipe.points),
                               diameter_mm=pipe.diameter_mm,

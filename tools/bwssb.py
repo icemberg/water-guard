@@ -24,6 +24,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from water_guard.domain.areas import Area, Point, RealPipe, RealPlace, length_km
+from water_guard.domain.connections import largest_effect
 
 Line = tuple[Point, ...]
 Box = tuple[float, float, float, float]  # west, south, east, north
@@ -62,12 +63,13 @@ def areas(folder: Path) -> Iterator[Area]:
         dy = PART_SIZE_KM / 2 / 110.6
         dx = dy / math.cos(math.radians(lat))
         box = (round(lon - dx, 5), round(lat - dy, 5), round(lon + dx, 5), round(lat + dy, 5))
-        yield make_area(
+        part = make_area(
             key, name, f"This view has all pipes in a part of {PART_SIZE_KM} x {PART_SIZE_KM} km. "
                        f"For the whole city, the source has {total:,} km of small pipes.",
             box, touching(large, box), touching(small, box), sizes,
             [v for v in valves if is_inside(v.at, box)],
         )
+        yield part.model_copy(update={"example_pipe": largest_effect(part)})
 
 
 def make_area(key: str, name: str, remark: str, box: Box, large: list[Line], small: list[Line],

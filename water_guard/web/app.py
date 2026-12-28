@@ -3,6 +3,7 @@
 `/api/ask` gives the same answer as the command line. `/api/evidence` gives the data to draw it.
 """
 
+import functools
 import mimetypes
 import secrets
 import threading
@@ -26,6 +27,7 @@ from water_guard.build import Product
 from water_guard.config import Settings
 from water_guard.domain.answer import Answer
 from water_guard.domain.areas import AreaFacts, DrawnArea, draw
+from water_guard.domain.connections import ConnectionCheck, Connections
 from water_guard.domain.evidence import Evidence, build_evidence
 from water_guard.domain.models import Drawing
 from water_guard.domain.request import MAX_PIPES, MAX_QUESTION_LENGTH
@@ -177,6 +179,21 @@ def create_app(product: Product, settings: Settings) -> FastAPI:
         if area_id not in product.areas:
             raise HTTPException(404)
         return draw(product.areas[area_id])
+
+    @functools.cache
+    def connections(area_id: str) -> Connections:
+        return Connections(product.areas[area_id])
+
+    @app.get("/api/areas/{area_id}/pipes/{pipe}/connections", dependencies=limited)
+    def connection_check(area_id: str, pipe: int) -> ConnectionCheck:
+        """Which pipes lose their link on the map? No pressure, and never a verdict."""
+        found = product.areas.get(area_id)
+        if found is None or found.example_pipe is None or not 0 <= pipe < len(found.pipes):
+            raise HTTPException(404)
+        with trace(), log_step("connections", area=area_id, pipe=pipe) as fields:
+            check = connections(area_id).check(pipe)
+            fields.update(result=check.result, lost=len(check.lost))
+        return check
 
     @app.get("/health/live")
     def live() -> dict[str, str]:
