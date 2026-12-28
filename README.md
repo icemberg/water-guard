@@ -262,6 +262,22 @@ There is **no verdict** for these places, by design. Even the good Bangalore dat
 
 The areas are stored files, so the product does not depend on a map server. `python tools/build_areas.py osm` reads them again.
 
+### The water on the map
+
+The moving water is not decoration. Each streak uses the result of the selected solver for the selected hour:
+
+| You see | It comes from |
+|---|---|
+| Direction, and the arrows | The sign of the flow. After a closure, water can go the other way |
+| Speed of the streaks | Speed = flow ÷ area of the pipe. All pipes use one scale, so water that is two times faster looks two times faster |
+| Width of a pipe | Its diameter, from 0.2 m to 0.9 m. Wider and narrower pipes keep these limits |
+| Grey pipe without streaks | The flow is 0.0 m³/h |
+| Red tank with a cross | The solver takes water from an empty tank. This is impossible |
+
+The water moves 240 times faster than in reality, and slower when you zoom in. The screen always shows the factor. Hours can run fast, or in the same time as the water: then one hour takes 15 seconds. Point at a pipe to read its speed, flow and direction.
+
+**What it does not show.** The solvers give one result for each hour, so there are no pressure waves and no changes inside an hour. Both solvers assume that each customer takes the full demand, also where the pressure is too low. Some pipes of Net3 are not drawn to scale: their speed is correct, but the time from one end to the other is not. The water has no effect on a verdict.
+
 ### The keys
 
 For Google Maps, put a key in `GOOGLE_MAPS_API_KEY`. The free [Maps Demo Key](https://developers.google.com/maps/documentation/javascript/demo-key) is sufficient for a test.
