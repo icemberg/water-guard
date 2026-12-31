@@ -37,5 +37,5 @@ strict = true
 enable_error_code = ["deprecated"]
 
 [[tool.mypy.overrides]]
-module = ["wntr.*", "fi_instrumentation.*", "traceai_groq.*"]
+module = ["wntr.*", "fi_instrumentation.*", "traceai_groq.*", "fi.*"]
 ignore_missing_imports = true

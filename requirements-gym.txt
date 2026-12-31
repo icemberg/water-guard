@@ -1,0 +1,10 @@
+# The practice world with Agent Learning Kit. Use a separate environment: the kit and the
+# web screen (FastAPI) need different versions of opentelemetry-api.
+wntr==1.5.0
+six==1.17.0
+groq==1.7.0
+pydantic==2.14.4
+python-dotenv==1.2.5
+fi-instrumentation-otel==1.5.2
+traceai-groq==0.1.11
+agent-learning-kit==0.3.9
