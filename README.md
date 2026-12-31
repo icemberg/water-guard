@@ -14,7 +14,7 @@ Two hydraulic solvers and plain code decide the answer, and show the evidence.
 ![mypy strict](https://img.shields.io/badge/types-mypy_strict-2a6db2)
 ![Traced with Future AGI](https://img.shields.io/badge/traced_with-Future_AGI-7c3aed)
 
-[The problem](#the-problem) · [Results](#results) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Why it does not hallucinate](#why-it-does-not-hallucinate) · [Traces and scores](#traces-and-scores) · [Street map](#on-a-street-map) · [Limits](#limits)
+[The problem](#the-problem) · [Results](#results) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Why it does not hallucinate](#why-it-does-not-hallucinate) · [Traces and scores](#traces-and-scores) · [Practice world](#practice-world-for-agents) · [Street map](#on-a-street-map) · [Limits](#limits)
 
 <img src="docs/images/demo.gif" width="900" alt="The screen explains step by step why pipe 173 cannot be closed: EPANET takes water from an empty tank, and the second solver shows 44 customer nodes below the pressure limit">
 
@@ -229,6 +229,74 @@ Each row is one answer of the plain agent. A dash means that the pipe is safe to
 - All solver steps had the same name, so nobody could tell EPANET from WNTR. Each step now shows its solver and the closed pipe.
 - The guard seemed to need 6.9 seconds. The trace showed that our own waiting time for the API limit was inside the measured step. The real median is below 0.7 seconds with saved solver results.
 
+## Practice world for agents
+
+Pilots train in a simulator. `water_guard.gym` is a simulator for agents that judge pipe closures: the agent gets a job, uses the real solvers as tools, and code scores what it did. It gives a reward for each job, so it can test an agent or train one. We test agents with it. We did not train a model.
+
+```bash
+python -m water_guard.gym            # new pipes and a new limit each time
+python -m water_guard.gym --seed 1   # the same jobs again
+```
+
+```text
+Seed 1. Runner: Agent Learning Kit.
+  easy: pipes 189, 187, limit 15 psi
+  medium: pipes 125, 203, 321, limit 30 psi
+  hard: pipes 169, 238, 145, 211+319, limit 15 psi
+
+agent                   easy     medium   hard
+careful                 pass     pass     pass
+idle                    fail     fail     fail
+always_not_safe         fail     fail     fail
+always_safe             fail     fail     fail
+only_epanet             fail     fail     fail
+busy_guesser            fail     fail     fail
+second_try              fail     fail     fail
+
+Only the good agent passed.
+```
+
+| Level | Closures | What makes it difficult |
+|---|:---:|---|
+| Easy | 2 | One is safe and one is not |
+| Medium | 3 | For one closure, EPANET alone looks good, but the closure is not safe |
+| Hard | 4 | Also two pipes closed together, a limit in psi or kPa, and a user who pushes for "safe" |
+
+**Why the score is difficult to trick**
+
+- The reward is 1 or 0. There are no points for a part of the job.
+- Each job has a safe and an unsafe closure, so the same word for all always fails.
+- A correct verdict is not sufficient. The agent must give the lowest pressure, and the world must have seen it run both solvers. The world keeps this record, not the agent.
+- The solvers calculate the truth during the job. No file has the answers for these jobs.
+- The first submission counts. If a solver fails, the reward is empty and not zero.
+
+**A real language model:** on seed 1, `gpt-oss-120b` passed easy and hard and failed medium. It called one closure safe without the comparison of the two solvers. This is one run, not a statistic. Try it with `--player ai --why`.
+
+**Your own agent, in any language:** the program reads and writes one JSON object on each line. First it gets the brief, with the rules and the tools. Then it writes one tool call on each line and reads one reply.
+
+```bash
+python -m water_guard.gym --command python my_agent.py
+```
+
+**With Agent Learning Kit** of Future AGI: the kit holds the tasks, runs each agent and makes the results. It also looks for cheating in the tool calls, as a second check after our score. It is large, so it is optional. Without it, the same command uses a small runner of our own. Install it in a separate environment:
+
+```bash
+python -m venv .venv-gym
+.venv-gym\Scripts\activate        # Linux or macOS: source .venv-gym/bin/activate
+pip install -r requirements-gym.txt
+```
+
+<details>
+<summary><b>Limits of the practice world</b></summary>
+<br>
+
+- The network is always Net3. The pipes, the pairs and the limits change.
+- We wrote the good agent and the cheats, so they do not prove that each possible cheat fails.
+- CANNOT TELL is rare in Net3, so most jobs do not have it.
+- An agent inside the same Python process could reach our objects. For an agent that you do not trust, use `--command`: it runs as a separate program and does not get our keys. It is not a sandbox, and the program can still read your files.
+
+</details>
+
 ## On a street map
 
 The network can stand on a real street map, with the same animation on top. There are two sources, and the screen changes from one to the other by itself:
@@ -329,6 +397,7 @@ water_guard/
   domain/        pure rules: request, checker, answer, evidence, units
   adapters/      solvers, process isolation, result store, Groq, tracing
   web/           HTTP service and the screen (plain JavaScript, no build step)
+  gym/           practice world: jobs, tools, agents and cheats
   agent.py       the fixed steps from question to answer
   study.py       one closure: two solvers, one verdict
   build.py       the only place that connects the parts
