@@ -20,7 +20,10 @@ from water_guard.config import Settings
 from water_guard.domain.areas import Area
 from water_guard.domain.geo import Anchor, put_on_map
 from water_guard.domain.models import Drawing, Network
+from water_guard.domain.practice import Job
 from water_guard.domain.units import to_metres
+from water_guard.gym.episode import Episode
+from water_guard.gym.jobs import JobMaker
 from water_guard.logs import observe_steps
 from water_guard.ports import LanguageModel, Solver
 from water_guard.study import ClosureStudy
@@ -97,6 +100,26 @@ def build_product(settings: Settings) -> Product:
         study=study, solvers=solvers.without_store, network=network,
         drawing=put_on_map(load_drawing(net3_path()), *_NET3_ANCHORS, note=_NET3_NOTE),
         default_limit_m=limit_m, model_name=model.name if model else None, areas=load_areas(),
+    )
+
+
+@dataclass(frozen=True)
+class Gym:
+    """The practice world. All episodes share the solvers and the network."""
+
+    maker: JobMaker
+    new_episode: Callable[[Job], Episode]
+    model: LanguageModel | None
+
+
+def build_gym(settings: Settings) -> Gym:
+    solvers = build_solvers(settings)
+    study, network = build_study(settings, solvers), load_network(net3_path())
+    tolerance_m = settings.solver_tolerance_m
+    return Gym(
+        maker=JobMaker(study, solvers.epanet, network, tolerance_m),
+        new_episode=lambda job: Episode(job, study, network, tolerance_m),
+        model=_model(settings),
     )
 
 
