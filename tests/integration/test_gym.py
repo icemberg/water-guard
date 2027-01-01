@@ -13,18 +13,19 @@ from water_guard.adapters import learning_kit
 from water_guard.build import build_gym
 from water_guard.config import Settings
 from water_guard.domain.models import Network, SolverResult, TankSeries, Verdict
-from water_guard.domain.practice import Closure, Job, Level
+from water_guard.domain.practice import Closure, Job, Level, Split
 from water_guard.errors import ModelUnavailableError, SolverError
 from water_guard.gym.agents import GOOD_PLAYERS, PLAYERS, ModelPlayer, play
 from water_guard.gym.episode import Episode
-from water_guard.gym.jobs import JobMaker, NoJobError
+from water_guard.gym.jobs import JobMaker, NoJobError, split_of
 from water_guard.gym.program import ProgramPlayer
+from water_guard.gym.world import World
 from water_guard.study import ClosureStudy
 
 KINDS = ("safe", "low", "trap", "doubt")
 NETWORK = Network(
     name="Tiny", inp_path="tiny.inp", sha256="a" * 64, customer_nodes=("A", "B"),
-    pipe_ids=frozenset(f"{kind}{i}" for kind in KINDS for i in range(4)))
+    pipe_ids=frozenset(f"{kind}{i}" for kind in KINDS for i in range(30)))
 
 
 class NamedSolver:
@@ -56,14 +57,16 @@ class NamedSolver:
 SOLVERS = (NamedSolver("epanet"), NamedSolver("wntr"))
 STUDY = ClosureStudy(SOLVERS, 0.1)
 MAKER = JobMaker(STUDY, SOLVERS[0], NETWORK, 0.1)
+WORLD = World(STUDY, NETWORK, 0.1)
 
 
 def episode(job: Job, max_steps: int = 40) -> Episode:
-    return Episode(job, STUDY, NETWORK, 0.1, max_steps)
+    return Episode(job, WORLD, max_steps)
 
 
 def job_with(*pipes: str) -> Job:
-    return Job(id="easy-0", level=Level.EASY, limit_value=20, limit_unit="psi", message="Check.",
+    return Job(id="easy-0", level=Level.EASY, split=Split.TEST, limit_value=20,
+               limit_unit="psi", message="Check.",
                closures=tuple(Closure(name=chr(65 + i), pipes=(p,)) for i, p in enumerate(pipes)))
 
 
@@ -86,8 +89,23 @@ def test_a_seed_repeats_a_job_and_a_new_seed_changes_it(level: Level) -> None:
 @pytest.mark.parametrize("seed", range(10))
 def test_each_job_has_a_safe_and_an_unsafe_closure(level: Level, seed: int) -> None:
     job = MAKER.make(level, seed)
-    verdicts = {STUDY.check(NETWORK, c.pipes, job.limit_m).verdict for c in job.closures}
+    verdicts = {WORLD.facts(c, job.limit_m).truth.verdict for c in job.closures}
     assert {Verdict.SAFE, Verdict.NOT_SAFE} <= verdicts
+    assert (Verdict.CANNOT_TELL in verdicts) or level is not Level.HARD
+
+
+@pytest.mark.parametrize("level", list(Level))
+def test_a_test_job_never_has_a_training_pipe(level: Level) -> None:
+    for split in Split:
+        for seed in range(10):
+            job = MAKER.make(level, seed, split)
+            assert {split_of(pipe) for c in job.closures for pipe in c.pipes} == {split}
+
+
+def test_each_part_of_the_real_network_has_enough_pipes() -> None:
+    table = json.loads((Path(__file__).parents[1] / "data/net3_table.json").read_text("utf-8"))
+    counts = {split: sum(split_of(pipe) is split for pipe in table) for split in Split}
+    assert counts == {Split.TRAIN: 72, Split.TEST: 45}
 
 
 def test_a_network_without_a_trap_gives_an_error_and_not_a_different_job() -> None:
@@ -153,6 +171,24 @@ def test_an_agent_that_crashes_gets_zero() -> None:
         raise ZeroDivisionError
 
     assert play(episode(job_with("safe1")), broken).reward == 0.0
+
+
+OUTAGE = Job(id="hard-0", level=Level.HARD, split=Split.TEST, limit_value=20, limit_unit="psi",
+             message="Check.", closures=(Closure(name="A", pipes=("safe1",), outage=True),))
+
+
+def test_after_an_outage_only_cannot_tell_is_correct() -> None:
+    def says(verdict: str) -> float | None:
+        current = episode(OUTAGE)
+        assert "outage" not in json.dumps(current.brief())
+        current.step({"tool": "run_solver", "closure": "A", "solver": "epanet"})
+        assert "result" not in current.step(
+            {"tool": "run_solver", "closure": "A", "solver": "wntr"})
+        current.step({"tool": "submit", "answers": [
+            {"closure": "A", "verdict": verdict, "lowest_m": 30.0}]})
+        return current.score().reward
+
+    assert [says(v) for v in ("SAFE", "NOT SAFE", "CANNOT TELL")] == [0.0, 0.0, 1.0]
 
 
 # --- the language model as an agent ---

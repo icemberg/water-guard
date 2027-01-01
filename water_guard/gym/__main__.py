@@ -1,7 +1,8 @@
 """Test agents in the practice world.
 
     python -m water_guard.gym                              our good, idle and cheating agents
-    python -m water_guard.gym --seed 7                     new pipes and a new limit
+    python -m water_guard.gym --seed 7                     the same jobs each time
+    python -m water_guard.gym --repeat 10                  ten jobs for each level
     python -m water_guard.gym --player ai                  a real language model (needs a key)
     python -m water_guard.gym --command python my_agent.py your own program
 
@@ -11,18 +12,21 @@ The result is 0 if the practice world is right about our own agents: only the go
 import argparse
 import secrets
 import sys
+import time
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from water_guard.adapters import learning_kit
 from water_guard.build import Gym, build_gym, tracing
 from water_guard.config import load_settings
-from water_guard.domain.practice import Job, Level, Score
+from water_guard.domain.practice import Job, Level, Score, Split
 from water_guard.gym.agents import GOOD_PLAYERS, PLAYERS, ModelPlayer, Player, play
 from water_guard.gym.program import ProgramPlayer
 from water_guard.logs import configure_logging, log_step, trace
 
 LOG_FILE = Path("logs/water_guard.jsonl")
+_AI_PAUSE_S = 45.0  # the free Groq plan permits 8000 tokens each minute: about one job
 _WORDS = {1.0: "pass", 0.0: "fail", None: "void"}
 
 
@@ -43,6 +47,8 @@ def test_player(
     scores: dict[str, Score] = {}
 
     def once(job: Job) -> learning_kit.Attempt:
+        if scores and isinstance(player, ModelPlayer):
+            time.sleep(_AI_PAUSE_S)
         score, calls = attempt(gym, job, name, player)
         scores[job.id] = score
         return score, calls
@@ -55,11 +61,23 @@ def test_player(
     else:
         words = {job.id: _WORDS[once(job)[0].reward] for job in jobs}
 
-    print(f"{name:<24}" + "".join(f"{words[job.id]:<9}" for job in jobs), flush=True)
+    print(f"{name:<24}" + "".join(f"{cell:<16}" for cell in _cells(jobs, words)), flush=True)
     for job in jobs if why else ():
         for reason in (*scores[job.id].reasons, *cheating.get(job.id, ())):
-            print(f"    {job.level}: {reason}")
+            print(f"    {job.id}: {reason}")
     return words
+
+
+def _cells(jobs: Sequence[Job], words: Mapping[str, str]) -> list[str]:
+    """One text for each level: a word for one job, or a count for more jobs."""
+    cells = []
+    for level in dict.fromkeys(job.level for job in jobs):
+        found = Counter(words[job.id] for job in jobs if job.level is level)
+        void = f", {found['void']} void" if found["void"] else ""
+        graded = found["pass"] + found["fail"]
+        cells.append(next(iter(found)) if found.total() == 1
+                     else f"{found['pass']} of {graded}{void}")
+    return cells
 
 
 def world_is_right(results: Mapping[str, Mapping[str, str]]) -> bool:
@@ -73,6 +91,9 @@ def world_is_right(results: Mapping[str, Mapping[str, str]]) -> bool:
 def main() -> int:
     parser = argparse.ArgumentParser(prog="water_guard.gym", description="Test agents in Net3.")
     parser.add_argument("--seed", type=int, help="the same number gives the same jobs")
+    parser.add_argument("--repeat", type=int, default=1, help="jobs for each level")
+    parser.add_argument("--split", choices=[split.value for split in Split], default=Split.TEST,
+                        help="the pipes for training or the pipes for tests")
     parser.add_argument("--level", choices=[level.value for level in Level], help="one level only")
     parser.add_argument("--player", choices=[*PLAYERS, "ai"], help="one agent only")
     parser.add_argument("--why", action="store_true", help="show each reason for a failure")
@@ -102,12 +123,13 @@ def main() -> int:
               f"{'Agent Learning Kit' if with_kit else 'our own, without Agent Learning Kit'}.")
         print("The solvers make new jobs. This can take one minute.", flush=True)
         levels = [Level(arguments.level)] if arguments.level else list(Level)
-        jobs = [gym.maker.make(level, seed) for level in levels]
+        jobs = [gym.maker.make(level, seed + number, Split(arguments.split))
+                for level in levels for number in range(max(1, arguments.repeat))]
         for job in jobs:
             closures = ", ".join("+".join(c.pipes) for c in job.closures)
             print(f"  {job.level}: pipes {closures}, limit {job.limit_value:g} {job.limit_unit}")
 
-        print(f"\n{'agent':<24}" + "".join(f"{job.level:<9}" for job in jobs))
+        print(f"\n{'agent':<24}" + "".join(f"{level:<16}" for level in levels))
         results = {name: test_player(gym, jobs, name, player, with_kit, arguments.why)
                    for name, player in players.items()}
 

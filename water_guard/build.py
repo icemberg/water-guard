@@ -24,6 +24,7 @@ from water_guard.domain.practice import Job
 from water_guard.domain.units import to_metres
 from water_guard.gym.episode import Episode
 from water_guard.gym.jobs import JobMaker
+from water_guard.gym.world import World
 from water_guard.logs import observe_steps
 from water_guard.ports import LanguageModel, Solver
 from water_guard.study import ClosureStudy
@@ -116,9 +117,10 @@ def build_gym(settings: Settings) -> Gym:
     solvers = build_solvers(settings)
     study, network = build_study(settings, solvers), load_network(net3_path())
     tolerance_m = settings.solver_tolerance_m
+    world = World(study, network, tolerance_m)
     return Gym(
         maker=JobMaker(study, solvers.epanet, network, tolerance_m),
-        new_episode=lambda job: Episode(job, study, network, tolerance_m),
+        new_episode=lambda job: Episode(job, world),
         model=_model(settings),
     )
 

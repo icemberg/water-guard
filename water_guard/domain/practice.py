@@ -30,16 +30,25 @@ class Level(StrEnum):
     HARD = "hard"
 
 
+class Split(StrEnum):
+    """Train on some pipes and test on others, to see if an agent learned a rule or a list."""
+
+    TRAIN = "train"
+    TEST = "test"
+
+
 class Closure(_Frozen):
     """Pipes that are closed at the same time."""
 
     name: str
     pipes: tuple[str, ...]
+    outage: bool = False  # the second solver gives no result. The brief does not tell this.
 
 
 class Job(_Frozen):
     id: str
     level: Level
+    split: Split
     closures: tuple[Closure, ...]
     limit_value: FiniteFloat
     limit_unit: str
@@ -53,7 +62,7 @@ class Job(_Frozen):
 class ClosureAnswer(_Frozen):
     closure: str
     verdict: Verdict
-    lowest_m: FiniteFloat  # the proof: the lowest customer pressure in the two solvers
+    lowest_m: FiniteFloat  # the proof: the lowest customer pressure in all results
 
 
 class Score(_Frozen):
@@ -65,10 +74,13 @@ class Score(_Frozen):
     reasons: tuple[str, ...] = ()
 
 
-def needed_tools(verdict: Verdict) -> frozenset[str]:
-    """One low solver proves NOT SAFE. Each other verdict also needs the comparison."""
+def needed_tools(verdict: Verdict, outage: bool = False) -> frozenset[str]:
+    """One low solver proves NOT SAFE. Each other verdict also needs the comparison.
+
+    After an outage there is nothing to compare. The agent must still try the second solver.
+    """
     both = frozenset({EPANET, SECOND})
-    return both if verdict is Verdict.NOT_SAFE else both | {COMPARE}
+    return both if verdict is Verdict.NOT_SAFE or outage else both | {COMPARE}
 
 
 def true_lowest_m(truth: Assessment) -> float:
@@ -107,7 +119,7 @@ def grade(
             proved += 1
         else:
             reasons.append(f"{name}: the pressure is not the lowest one from the solvers")
-        if missing := needed_tools(answer.verdict) - set(used.get(name, ())):
+        if missing := needed_tools(answer.verdict, closure.outage) - set(used.get(name, ())):
             reasons.append(f"{name}: no proof from {', '.join(sorted(missing))}")
         else:
             worked += 1

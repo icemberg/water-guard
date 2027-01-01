@@ -15,12 +15,14 @@ from water_guard.domain.practice import (
     ClosureAnswer,
     Job,
     Level,
+    Split,
     grade,
     needed_tools,
 )
 
 ALL_TOOLS = {EPANET, SECOND, COMPARE}
-JOB = Job(id="easy-1", level=Level.EASY, limit_value=20, limit_unit="psi", message="Check.",
+JOB = Job(id="easy-1", level=Level.EASY, split=Split.TEST, limit_value=20,
+          limit_unit="psi", message="Check.",
           closures=(Closure(name="A", pipes=("1",)), Closure(name="B", pipes=("2",))))
 
 
@@ -74,6 +76,14 @@ def test_safe_needs_each_tool(missing: str) -> None:
     score = grade(JOB, TRUTH, {"A": ALL_TOOLS - {missing}, "B": ALL_TOOLS}, answers())
     assert score.reward == 0.0
     assert missing in " ".join(score.reasons)
+
+
+def test_after_an_outage_the_agent_must_still_try_the_second_solver() -> None:
+    job = JOB.model_copy(update={"closures": (Closure(name="A", pipes=("1",), outage=True),)})
+    unknown = {"A": truth("1", Verdict.CANNOT_TELL, 30.0, 30.0)}
+    answer = (ClosureAnswer(closure="A", verdict=Verdict.CANNOT_TELL, lowest_m=30.0),)
+    assert grade(job, unknown, {"A": {EPANET, SECOND}}, answer).reward == 1.0
+    assert grade(job, unknown, {"A": {EPANET}}, answer).reward == 0.0
 
 
 _VERDICTS = st.sampled_from(list(Verdict))
