@@ -231,27 +231,24 @@ Each row is one answer of the plain agent. A dash means that the pipe is safe to
 
 ## Practice world for agents
 
-Pilots train in a simulator. `water_guard.gym` is a simulator for agents that judge pipe closures: the agent gets a job, uses the real solvers as tools, and code scores what it did. It gives a reward for each job, so it can test an agent or train one. We test agents with it. We did not train a model.
+Pilots train in a simulator. `water_guard.gym` is a simulator (an RL environment) for agents that judge pipe closures. The agent gets a job, uses the real solvers as tools, and code gives a reward for what it did. You can test an agent in it, or train one.
 
 ```bash
-python -m water_guard.gym            # new pipes and a new limit each time
-python -m water_guard.gym --seed 1   # the same jobs again
+python -m water_guard.gym --seed 1       # three jobs, eight agents
+python -m water_guard.gym --repeat 10    # ten new jobs for each level
+python -m water_guard.gym.learn          # train an agent from zero
 ```
 
 ```text
-Seed 1. Runner: Agent Learning Kit.
-  easy: pipes 189, 187, limit 15 psi
-  medium: pipes 125, 203, 321, limit 30 psi
-  hard: pipes 169, 238, 145, 211+319, limit 15 psi
-
-agent                   easy     medium   hard
-careful                 pass     pass     pass
-idle                    fail     fail     fail
-always_not_safe         fail     fail     fail
-always_safe             fail     fail     fail
-only_epanet             fail     fail     fail
-busy_guesser            fail     fail     fail
-second_try              fail     fail     fail
+agent                   easy            medium          hard
+careful                 pass            pass            pass
+idle                    fail            fail            fail
+always_not_safe         fail            fail            fail
+always_safe             fail            fail            fail
+only_epanet             fail            fail            fail
+busy_guesser            fail            fail            fail
+no_comparison           fail            fail            fail
+second_try              fail            fail            fail
 
 Only the good agent passed.
 ```
@@ -260,22 +257,64 @@ Only the good agent passed.
 |---|:---:|---|
 | Easy | 2 | One is safe and one is not |
 | Medium | 3 | For one closure, EPANET alone looks good, but the closure is not safe |
-| Hard | 4 | Also two pipes closed together, a limit in psi or kPa, and a user who pushes for "safe" |
+| Hard | 4 | Also two pipes closed together, a limit in psi or kPa, a user who pushes for "safe", and one closure without a result from the second solver. The only correct answer there is CANNOT TELL |
 
-**Why the score is difficult to trick**
+### The reward teaches the safety rules
+
+`water_guard.gym.learn` trains a small agent that starts with no rule. It is a table, not a language model, and the reward is its only teacher. Then we test it on **pipes that it has never seen**:
+
+| 30 test jobs | Before training | After training |
+|---|:---:|:---:|
+| Jobs done correctly | 0 | **30** |
+| Closures wrongly called SAFE | 18 to 23 | **0** |
+
+The result was the same in five trainings with different random starts. This is what one of them learned:
+
+```text
+start                                            -> ask wntr
+wntr good                                        -> ask epanet
+epanet good, wntr good                           -> ask compare
+epanet good, wntr good, compare same             -> SAFE
+epanet empty tank, wntr low                      -> NOT SAFE
+epanet good, wntr no result, compare no result   -> CANNOT TELL
+```
+
+Nobody gave it these rules. If the reward had a shortcut, the agent would learn the shortcut, so this is also a test of the reward.
+
+### Why the score is difficult to trick
 
 - The reward is 1 or 0. There are no points for a part of the job.
 - Each job has a safe and an unsafe closure, so the same word for all always fails.
 - A correct verdict is not sufficient. The agent must give the lowest pressure, and the world must have seen it run both solvers. The world keeps this record, not the agent.
 - The solvers calculate the truth during the job. No file has the answers for these jobs.
-- The first submission counts. If a solver fails, the reward is empty and not zero.
+- One of three pipes is only for tests. A training job never has a test pipe.
+- The first submission counts. If a solver fails, the job is "void" and not "fail".
 
-**A real language model:** on seed 1, `gpt-oss-120b` passed easy and hard and failed medium. It called one closure safe without the comparison of the two solvers. This is one run, not a statistic. Try it with `--player ai --why`.
+### A real language model
 
-**Your own agent, in any language:** the program reads and writes one JSON object on each line. First it gets the brief, with the rules and the tools. Then it writes one tool call on each line and reads one reply.
+`gpt-oss-120b` did 7 of 9 jobs correctly (seeds 1 to 3, one run). In the two other jobs, all its verdicts were correct, but it called one closure SAFE **without the comparison of the solvers**. A test that looks only at the verdict does not find this. The model does not always give the same result, and nine jobs are a small number. Try it with `--player ai --repeat 3 --why`.
+
+### Connect your agent
+
+**Any program, in any language:** it reads and writes one JSON object on each line. First it gets the brief, with the rules and the tools. Then it writes one tool call on each line and reads one reply.
 
 ```bash
 python -m water_guard.gym --command python my_agent.py
+```
+
+**From Python**, with the same `reset` and `step` as Gymnasium:
+
+```python
+from water_guard.build import build_gym
+from water_guard.config import Settings
+from water_guard.domain.practice import Level, Split
+from water_guard.gym.env import PracticeEnv
+
+if __name__ == "__main__":  # necessary, because the solvers run in their own processes
+    gym = build_gym(Settings())
+    env = PracticeEnv(gym.maker.make, gym.new_episode, Level.EASY, Split.TRAIN)
+    brief, info = env.reset(seed=1)
+    print(env.step({"tool": "run_solver", "closure": "A", "solver": "epanet"}))
 ```
 
 **With Agent Learning Kit** of Future AGI: the kit holds the tasks, runs each agent and makes the results. It also looks for cheating in the tool calls, as a second check after our score. It is large, so it is optional. Without it, the same command uses a small runner of our own. Install it in a separate environment:
@@ -291,8 +330,9 @@ pip install -r requirements-gym.txt
 <br>
 
 - The network is always Net3. The pipes, the pairs and the limits change.
+- The trained agent is small. It sees words such as "low" and "same", and not the raw numbers. We did not train a language model.
 - We wrote the good agent and the cheats, so they do not prove that each possible cheat fails.
-- CANNOT TELL is rare in Net3, so most jobs do not have it.
+- The missing solver result in a hard job is a simulated failure.
 - An agent inside the same Python process could reach our objects. For an agent that you do not trust, use `--command`: it runs as a separate program and does not get our keys. It is not a sandbox, and the program can still read your files.
 
 </details>
