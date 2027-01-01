@@ -7,6 +7,7 @@
 Ask *"Can we close pipe 173 for repair?"* The language model only reads the question.<br>
 Two hydraulic solvers and plain code decide the answer, and show the evidence.
 
+[![Tests](https://github.com/icemberg/water-guard/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/icemberg/water-guard/actions/workflows/tests.yml)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)
 ![EPANET 2.2](https://img.shields.io/badge/solver_1-EPANET_2.2-1c6fb5)
 ![WNTR 1.5](https://img.shields.io/badge/solver_2-WNTR_1.5-b86e00)
