@@ -1,6 +1,7 @@
 """The practice world with fast fake solvers, and one slow test with the real ones."""
 
 import json
+import random
 import sys
 from collections.abc import Collection
 from pathlib import Path
@@ -16,8 +17,10 @@ from water_guard.domain.models import Network, SolverResult, TankSeries, Verdict
 from water_guard.domain.practice import Closure, Job, Level, Split
 from water_guard.errors import ModelUnavailableError, SolverError
 from water_guard.gym.agents import GOOD_PLAYERS, PLAYERS, ModelPlayer, play
+from water_guard.gym.env import PracticeEnv
 from water_guard.gym.episode import Episode
 from water_guard.gym.jobs import JobMaker, NoJobError, split_of
+from water_guard.gym.learn import Table, rules, success, train
 from water_guard.gym.program import ProgramPlayer
 from water_guard.gym.world import World
 from water_guard.study import ClosureStudy
@@ -189,6 +192,43 @@ def test_after_an_outage_only_cannot_tell_is_correct() -> None:
         return current.score().reward
 
     assert [says(v) for v in ("SAFE", "NOT SAFE", "CANNOT TELL")] == [0.0, 0.0, 1.0]
+
+
+# --- the usual interface of an RL environment, and learning ---
+
+
+def make_env(level: Level, split: Split) -> PracticeEnv:
+    return PracticeEnv(MAKER.make, episode, level, split)
+
+
+def test_the_environment_gives_the_reward_at_the_end() -> None:
+    env = make_env(Level.EASY, Split.TRAIN)
+    brief, info = env.reset(seed=3)
+    assert info == {"job": "train-easy-3", "split": "train"}
+    _, reward, terminated, truncated, _ = env.step(None)
+    assert (reward, terminated, truncated) == (0.0, False, False)
+    answers = [{"closure": c, "verdict": "SAFE", "lowest_m": 0.0} for c in brief["closures"]]
+    _, reward, terminated, truncated, info = env.step({"tool": "submit", "answers": answers})
+    assert (reward, terminated, truncated, info["graded"]) == (0.0, True, False, True)
+    with pytest.raises(RuntimeError):
+        env.step(None)
+    assert env.reset()[1]["job"] == "train-easy-4"
+
+
+def test_too_many_steps_truncate_a_job() -> None:
+    env = PracticeEnv(MAKER.make, lambda job: episode(job, max_steps=1))
+    env.reset(seed=0)
+    assert env.step(None)[2:4] == (False, True)
+
+
+def test_the_reward_alone_teaches_the_safety_rules() -> None:
+    """If a shortcut had a reward, the agent would learn it, and this test would fail."""
+    rng = random.Random(1)  # noqa: S311 - a repeatable training
+    table = train(make_env, jobs=10, rounds=2000, rng=rng)
+    for level in Level:
+        done, wrong_safe, graded = success(make_env, table, level, 20, rng)
+        assert (done, wrong_safe, graded) == (20, 0, 20), rules(table)
+    assert success(make_env, Table(), Level.HARD, 20, rng, curiosity=1.0)[0] == 0
 
 
 # --- the language model as an agent ---
